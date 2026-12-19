@@ -86,3 +86,6 @@ ios/GoogleService-Info.plist
 
 # Firebase
 **/GoogleService-Info.plist
+# local environment files
+.env
+.env.*
