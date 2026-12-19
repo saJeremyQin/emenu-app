@@ -58,7 +58,6 @@ const AboutScreen = () => {
           <Text style={styles.featureItem}>🍽️ Real-time Menu</Text>
           <Text style={styles.featureItem}>📦 Order Management</Text>
           <Text style={styles.featureItem}>👔 Waiter Role Support</Text>
-          <Text style={styles.featureItem}>🎯 Demo Mode Available</Text>
         </View>
 
         <View style={styles.divider} />

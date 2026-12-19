@@ -15,10 +15,7 @@ import { THEME } from '../config/theme';
 
 type LoginScreenProps = NativeStackScreenProps<any, 'Auth'>;
 
-type UserRole = 'waiter' | 'demo';
-
 const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
-  const [role, setRole] = useState<UserRole>('waiter');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -35,29 +32,6 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
 
     return () => subscription?.remove();
   }, []);
-
-  // Demo credentials
-  const DEMO_CREDENTIALS = {
-    waiter: { email: 'waiter@demo.com', password: 'demo123' },
-    demo: { email: 'demo@demo.com', password: 'demo123' },
-  };
-
-  const handleDemoLogin = async (): Promise<void> => {
-    const creds = DEMO_CREDENTIALS[role];
-    setEmail(creds.email);
-    setPassword(creds.password);
-    setLoading(true);
-    
-    try {
-      await signIn({ username: creds.email, password: creds.password });
-      // Navigation will be handled by App.tsx auth state check
-    } catch (error) {
-      console.error('Demo login error:', error);
-      Alert.alert('Demo Mode', `Entering as ${role}`);
-      // For demo purposes, proceed anyway
-      setLoading(false);
-    }
-  };
 
   const handleLogin = async (): Promise<void> => {
     if (!email || !password) {
@@ -76,7 +50,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     } finally {
       setLoading(false);
     }
-  };;
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: THEME.colors.darkBg }]}>
@@ -84,31 +58,6 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
       <View style={styles.logoSection}>
         <Text style={styles.title}>eMenu</Text>
         <Text style={styles.subtitle}>Waiter App</Text>
-      </View>
-
-      {/* Role Selection */}
-      <View style={styles.roleSection}>
-        <Text style={styles.roleLabel}>Select Role:</Text>
-        <View style={styles.roleButtons}>
-          <TouchableOpacity
-            style={[
-              styles.roleButton,
-              role === 'waiter' && styles.roleButtonActive,
-            ]}
-            onPress={() => setRole('waiter')}
-          >
-            <Text style={styles.roleButtonText}>👨‍💼 Waiter</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.roleButton,
-              role === 'demo' && styles.roleButtonActive,
-            ]}
-            onPress={() => setRole('demo')}
-          >
-            <Text style={styles.roleButtonText}>🎯 Demo</Text>
-          </TouchableOpacity>
-        </View>
       </View>
 
       {/* Login Form */}
@@ -157,17 +106,6 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             <Text style={styles.buttonText}>Sign In</Text>
           )}
         </TouchableOpacity>
-
-        {/* Demo Login Button */}
-        <TouchableOpacity
-          style={[styles.demoButton, { borderColor: THEME.colors.accent }]}
-          onPress={handleDemoLogin}
-          disabled={loading}
-        >
-          <Text style={[styles.demoButtonText, { color: THEME.colors.accent }]}>
-            Quick Demo Login
-          </Text>
-        </TouchableOpacity>
       </View>
     </View>
   );
@@ -193,40 +131,6 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: THEME.typography.sizes.lg,
     color: THEME.colors.textSecondary,
-  },
-  roleSection: {
-    marginBottom: THEME.spacing.xl,
-    width: '100%',
-    maxWidth: 500,
-  },
-  roleLabel: {
-    fontSize: THEME.typography.sizes.base,
-    color: THEME.colors.textSecondary,
-    marginBottom: THEME.spacing.md,
-    fontWeight: '600',
-  },
-  roleButtons: {
-    flexDirection: 'row',
-    gap: THEME.spacing.md,
-  },
-  roleButton: {
-    flex: 1,
-    paddingVertical: THEME.spacing.md,
-    paddingHorizontal: THEME.spacing.lg,
-    borderRadius: THEME.borderRadius.md,
-    borderWidth: 2,
-    borderColor: THEME.colors.borderColor,
-    alignItems: 'center',
-    backgroundColor: THEME.colors.cardBg,
-  },
-  roleButtonActive: {
-    backgroundColor: THEME.colors.accent,
-    borderColor: THEME.colors.accent,
-  },
-  roleButtonText: {
-    fontSize: THEME.typography.sizes.base,
-    fontWeight: '600',
-    color: THEME.colors.textPrimary,
   },
   formContainer: {
     width: '100%',
@@ -275,17 +179,6 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     color: THEME.colors.textPrimary,
-    fontSize: THEME.typography.sizes.base,
-    fontWeight: '600',
-  },
-  demoButton: {
-    paddingVertical: THEME.spacing.md,
-    borderRadius: THEME.borderRadius.md,
-    alignItems: 'center',
-    borderWidth: 2,
-    marginTop: THEME.spacing.md,
-  },
-  demoButtonText: {
     fontSize: THEME.typography.sizes.base,
     fontWeight: '600',
   },
