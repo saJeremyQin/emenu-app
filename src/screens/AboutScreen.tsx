@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { THEME } from '../config/theme';
+import { APP_ENV } from '../config/aws-config';
 import { signOut } from 'aws-amplify/auth';
 
 const AboutScreen = () => {
@@ -44,6 +45,7 @@ const AboutScreen = () => {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>eMenuApp</Text>
           <Text style={styles.sectionText}>Version 4.0</Text>
+          <Text style={styles.sectionText}>Environment: {APP_ENV}</Text>
           <Text style={styles.description}>
             A modern restaurant ordering app designed for iPad and landscape
             tablets.

@@ -12,6 +12,7 @@ import {
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { signIn } from 'aws-amplify/auth';
 import { THEME } from '../config/theme';
+import { APP_ENV } from '../config/aws-config';
 
 type LoginScreenProps = NativeStackScreenProps<any, 'Auth'>;
 
@@ -58,6 +59,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
       <View style={styles.logoSection}>
         <Text style={styles.title}>eMenu</Text>
         <Text style={styles.subtitle}>Waiter App</Text>
+        {APP_ENV === 'dev' && <Text style={styles.envBadge}>DEV</Text>}
       </View>
 
       {/* Login Form */}
@@ -131,6 +133,17 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: THEME.typography.sizes.lg,
     color: THEME.colors.textSecondary,
+  },
+  envBadge: {
+    marginTop: THEME.spacing.sm,
+    paddingHorizontal: THEME.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: THEME.borderRadius.sm,
+    backgroundColor: THEME.colors.warning,
+    color: '#000',
+    fontSize: THEME.typography.sizes.xs,
+    fontWeight: '700',
+    overflow: 'hidden',
   },
   formContainer: {
     width: '100%',

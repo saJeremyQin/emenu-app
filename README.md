@@ -20,7 +20,7 @@ Part of the eMenu project:
 - Menu by category, with an order for the whole table or for each diner (up to 3)
 - Order review before sending
 - Bill per table and per diner, with split payment
-- Receipt printing to a LAN printer, with the system print dialog as fallback (iOS only for now)
+- Receipt printing to a LAN printer, with the system print dialog as fallback (iOS today; Android is coming in v1)
 - Printer discovery and setup in Settings
 - Landscape layout for tablets
 
@@ -105,12 +105,23 @@ npx react-native bundle --platform android --dev false \
 
 ## Backend configuration
 
-The app connects to the backend set in `src/config/aws-config.ts`:
+Dev and prod settings both live in `src/config/aws-config.ts`. Each environment has its own:
 
-- Cognito user pool ID and app client ID
+- Cognito user pool ID and `emenu-app-client` app client ID
 - AppSync GraphQL endpoint
 
-It currently points at the **dev** environment. Separate dev and prod configs and a dedicated `emenu-app-client` Cognito client are planned before release.
+The build type picks the environment:
+
+| Build | Environment | How to run |
+|---|---|---|
+| Debug | **dev** | `npm run ios` / `npm run android` |
+| Release | **prod** | Release scheme in Xcode / `npx react-native run-android --mode release` |
+
+Debug builds show an orange **DEV** label on the login screen. The About screen shows the current environment in all builds.
+
+To test a release build against dev (or a debug build against prod), set `FORCE_ENV` in `aws-config.ts` to `'dev'` or `'prod'`. Set it back to `null` before you commit.
+
+These IDs and URLs are not secrets: they ship inside the app anyway. Access is protected by Cognito sign-in. Each environment has its own accounts, so a dev login does not work in prod.
 
 ## Dependency notes
 

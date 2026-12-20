@@ -11,7 +11,6 @@ import LoginScreen from '../screens/LoginScreen';
 import MenuScreen from '../screens/MenuScreen';
 import TableSelectionScreen from '../screens/TableSelectionScreen';
 import OrderDetailsScreen from '../screens/OrderDetailsScreen';
-import OrderReviewScreen from '../screens/OrderReviewScreen';
 import AboutScreen from '../screens/AboutScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 
@@ -36,7 +35,6 @@ const OrderingStackNavigator = () => {
         name="Menu"
         component={MenuScreen}
       />
-      <OrderingStack.Screen name="OrderReview" component={OrderReviewScreen} />
       <OrderingStack.Screen
         name="OrderDetails"
         component={OrderDetailsScreen}

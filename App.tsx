@@ -16,9 +16,8 @@ import {getCurrentUser, signOut} from 'aws-amplify/auth';
 Amplify.configure({
   Auth: {
     Cognito: {
-      region: AWS_CONFIG.region,
       userPoolId: AWS_CONFIG.userPoolId,
-      userPoolClientId: AWS_CONFIG.userPoolWebClientId,
+      userPoolClientId: AWS_CONFIG.userPoolClientId,
       signUpVerificationMethod: 'code',
       loginWith: {
         email: true,
