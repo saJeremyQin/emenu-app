@@ -200,7 +200,7 @@ export const usePrintReceipt = () => {
 
           // 如果不是最后一次尝试，延迟后重试
           if (attempt < maxRetries) {
-            await new Promise(resolve => setTimeout(resolve, 500 * attempt)); // 递增延迟
+            await new Promise<void>(resolve => setTimeout(resolve, 500 * attempt)); // 递增延迟
           }
         }
       }

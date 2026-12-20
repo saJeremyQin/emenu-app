@@ -464,7 +464,7 @@ export default function MenuScreen() {
 
         // Keep one retry for legacy path only.
         if (!orderForCurrentDiner) {
-          await new Promise(resolve => setTimeout(resolve, 220));
+          await new Promise<void>(resolve => setTimeout(resolve, 220));
           const retriedActiveOrders = await refreshTableOrders();
           trackDinerActivity(
             selectedTableNumber,
@@ -523,7 +523,7 @@ export default function MenuScreen() {
 
       // Extra retry avoids edge cases where backend status propagation is briefly delayed.
       if (activeOrders.length === 0) {
-        await new Promise(resolve => setTimeout(resolve, 280));
+        await new Promise<void>(resolve => setTimeout(resolve, 280));
         activeOrders = await refreshTableOrders();
         trackDinerActivity(
           selectedTableNumber,
