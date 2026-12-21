@@ -102,10 +102,16 @@ export default function MenuScreen() {
     }
   }, [selectedTableNumber, dinerTabs, selectedDinerIdStr, dispatch]);
   
-  // Filter draft items to show only for the current diner
+  // Unsent items for this table (all diners), and for the selected diner only
+  const tableDraftItems = useMemo(() => {
+    return allDraftItems.filter(item => item.tableNumber === selectedTableNumber);
+  }, [allDraftItems, selectedTableNumber]);
+
   const draftItems = useMemo(() => {
-    return allDraftItems.filter(item => String(item.dinerId) === selectedDinerIdStr);
-  }, [allDraftItems, selectedDinerIdStr]);
+    return tableDraftItems.filter(item => String(item.dinerId) === selectedDinerIdStr);
+  }, [tableDraftItems, selectedDinerIdStr]);
+
+  const tableDraftCount = tableDraftItems.reduce((sum, item) => sum + item.quantity, 0);
   
   // 从 Redux 获取缓存的菜品和分类
   const allDishTypes = useSelector(selectActiveDishTypes);
@@ -208,6 +214,7 @@ export default function MenuScreen() {
 
   const handleAddDish = (dish: Dish) => {
     if (guardPaidDinerEditAction()) return;
+    if (!selectedTableNumber) return;
 
     dispatch(
       addDraftItem({
@@ -215,6 +222,7 @@ export default function MenuScreen() {
         name: dish.name,
         price: dish.price,
         quantity: 1,
+        tableNumber: selectedTableNumber,
         dinerId: selectedDinerId,
       })
     );
@@ -222,11 +230,13 @@ export default function MenuScreen() {
 
   const handleUpdateQuantity = (dishId: string, quantity: number) => {
     if (guardPaidDinerEditAction()) return;
+    if (!selectedTableNumber) return;
 
+    const key = { tableNumber: selectedTableNumber, dinerId: selectedDinerId, dishId };
     if (quantity === 0) {
-      dispatch(removeDraftItem({ dishId, dinerId: selectedDinerId }));
+      dispatch(removeDraftItem(key));
     } else {
-      dispatch(updateDraftItemQuantity({ dishId, quantity, dinerId: selectedDinerId }));
+      dispatch(updateDraftItemQuantity({ ...key, quantity }));
     }
   };
 
@@ -586,7 +596,7 @@ export default function MenuScreen() {
       // If no unpaid backend orders remain, still guard against local unsent drafts
       // for other diners to avoid releasing table too early.
       const dinersWithLocalDrafts = new Set(
-        allDraftItems
+        tableDraftItems
           .filter(item => String(item.dinerId) !== String(selectedDinerId))
           .map(item => String(item.dinerId))
       );
@@ -1148,7 +1158,7 @@ export default function MenuScreen() {
       </ScrollView>
 
       {/* Summary */}
-      {(totalDraftItems > 0 || confirmedItems.length > 0) && (
+      {(totalDraftItems > 0 || confirmedItems.length > 0 || tableDraftCount > 0) && (
         <View style={[styles.cartSummary, { borderTopColor: THEME.colors.accent, backgroundColor: THEME.colors.darkBg }]}>
           {confirmedItems.length > 0 && (
             <View style={styles.summaryRow}>
@@ -1178,16 +1188,13 @@ export default function MenuScreen() {
               €{((totalConfirmedAmount + totalPrice) / 100).toFixed(2)}
             </Text>
           </View>
-          {totalDraftItems > 0 && (
+          {tableDraftCount > 0 && (
+            // Sends every diner's unsent items at this table, not just the selected diner's
             <TouchableOpacity
-              style={[styles.reviewButton, { backgroundColor: THEME.colors.accent, marginTop: THEME.spacing.md, opacity: isSelectedDinerPaid ? 0.45 : 1 }]}
-              disabled={isSelectedDinerPaid}
-              onPress={() => {
-                if (guardPaidDinerEditAction()) return;
-                setShowOrderReviewModal(true);
-              }}
+              style={[styles.reviewButton, { backgroundColor: THEME.colors.accent, marginTop: THEME.spacing.md }]}
+              onPress={() => setShowOrderReviewModal(true)}
             >
-              <Text style={styles.reviewButtonText}>Send to Kitchen</Text>
+              <Text style={styles.reviewButtonText}>Send to Kitchen ({tableDraftCount})</Text>
             </TouchableOpacity>
           )}
         </View>

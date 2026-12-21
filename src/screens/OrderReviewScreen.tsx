@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState, AppDispatch } from '../store/store';
-import { clearDraftItems } from '../store/orderSlice';
+import { clearDraftItems, DraftItem } from '../store/orderSlice';
 import { useConfirmOrderItems } from '../hooks/useOrder';
 import { THEME } from '../config/theme';
 
@@ -20,91 +20,143 @@ interface OrderReviewModalProps {
   onClose: () => void;
 }
 
+interface DinerGroup {
+  dinerId: string;
+  tabId: string;
+  name: string;
+  items: DraftItem[];
+  subtotal: number;
+}
+
+/**
+ * Review and send every diner's unsent items at the selected table.
+ * The backend keeps one order per diner, so each diner is one confirmOrderItems call.
+ * A diner's unsent items are cleared as soon as their call succeeds, so a retry
+ * after a partial failure only sends the diners that failed.
+ */
 export default function OrderReviewScreen({ visible, onClose }: OrderReviewModalProps) {
   const dispatch = useDispatch<AppDispatch>();
   const allDraftItems = useSelector((state: RootState) => state.order.draftItems);
+  const allDinerTabs = useSelector((state: RootState) => state.order.dinerTabs);
   const selectedTableNumber = useSelector((state: RootState) => state.order.selectedTableNumber);
-  const selectedDinerId = useSelector((state: RootState) => state.order.selectedDinerId);
-  const selectedTabId = useSelector((state: RootState) => state.order.selectedTabId);
-  
-  // Filter draft items to show only for the current diner
-  const draftItems = useMemo(() => {
-    return allDraftItems.filter(item => item.dinerId === selectedDinerId);
-  }, [allDraftItems, selectedDinerId]);
-  
-  const { confirmOrder, isSubmitting } = useConfirmOrderItems();
-  const [isLoading, setIsLoading] = useState(false);
 
-  const totalPrice = draftItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const totalItems = draftItems.reduce((sum, item) => sum + item.quantity, 0);
+  const { confirmOrder } = useConfirmOrderItems();
+  const [isSending, setIsSending] = useState(false);
+  const [lastSendFailed, setLastSendFailed] = useState(false); // turns the button into "Retry"
+  const sendingRef = useRef(false); // blocks a second tap before the re-render disables the button
+
+  // Unsent items for this table, grouped by diner in tab order
+  const groups = useMemo<DinerGroup[]>(() => {
+    if (!selectedTableNumber) return [];
+    const tableItems = allDraftItems.filter(item => item.tableNumber === selectedTableNumber);
+    const tableTabs = allDinerTabs.filter(tab => tab.tableNumber === selectedTableNumber);
+
+    return tableTabs
+      .map(tab => {
+        const items = tableItems.filter(item => String(item.dinerId) === String(tab.dinerId));
+        return {
+          dinerId: String(tab.dinerId),
+          tabId: String(tab.tabId),
+          name: tab.name,
+          items,
+          subtotal: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+        };
+      })
+      .filter(group => group.items.length > 0);
+  }, [allDraftItems, allDinerTabs, selectedTableNumber]);
+
+  const totalPrice = groups.reduce((sum, group) => sum + group.subtotal, 0);
+  const totalItems = groups.reduce(
+    (sum, group) => sum + group.items.reduce((n, item) => n + item.quantity, 0),
+    0
+  );
 
   const handleConfirm = async () => {
+    if (sendingRef.current) return;
+
     if (!selectedTableNumber) {
       Alert.alert('Error', 'No table selected');
       return;
     }
 
-    if (draftItems.length === 0) {
-      Alert.alert('Error', 'No items to order');
+    if (groups.length === 0) {
+      Alert.alert('Error', 'No items to send');
       return;
     }
 
-    setIsLoading(true);
+    sendingRef.current = true;
+    setIsSending(true);
+
+    const sent: string[] = [];
+    const failed: Array<{ name: string; message: string }> = [];
+
     try {
-      const items = draftItems.map(item => ({
-        dishId: item.dishId,
-        quantity: item.quantity,
-        notes: item.notes || undefined,
-      }));
-
-      console.log('📤 Sending order to kitchen', {
-        tableNumber: selectedTableNumber,
-        dinerId: selectedDinerId,
-        tabId: selectedTabId,
-        items,
-      });
-
-      await confirmOrder({
-        tableNumber: selectedTableNumber,
-        dinerId: selectedDinerId,
-        tabId: selectedTabId,
-        items,
-        isFromCustomerScan: false,
-      });
-
-      console.log('✅ Order sent successfully');
-      Alert.alert('Success', 'Order sent to kitchen', [
-        {
-          text: 'OK',
-          onPress: () => {
-            // Clear only the current diner's draft items
-            dispatch(clearDraftItems(selectedDinerId));
-            onClose();
-          },
-        },
-      ]);
-    } catch (error) {
-      console.error('Order submission failed:', error);
-      Alert.alert('Error', (error as any).message || 'Failed to submit order');
+      // One diner at a time, so the backend never gets two writes for the same table at once
+      for (const group of groups) {
+        try {
+          await confirmOrder({
+            tableNumber: selectedTableNumber,
+            dinerId: group.dinerId,
+            tabId: group.tabId,
+            items: group.items.map(item => ({
+              dishId: item.dishId,
+              quantity: item.quantity,
+              notes: item.notes || undefined,
+            })),
+            isFromCustomerScan: false,
+          });
+          dispatch(clearDraftItems({ tableNumber: selectedTableNumber, dinerId: group.dinerId }));
+          sent.push(group.name);
+        } catch (error) {
+          failed.push({ name: group.name, message: (error as any)?.message || 'Unknown error' });
+        }
+      }
     } finally {
-      setIsLoading(false);
+      sendingRef.current = false;
+      setIsSending(false);
     }
+
+    setLastSendFailed(failed.length > 0);
+
+    if (failed.length === 0) {
+      // Close first: on Android an alert can be dismissed without pressing OK
+      onClose();
+      Alert.alert('Sent', `Table ${selectedTableNumber} sent to kitchen`);
+      return;
+    }
+
+    // Partial or full failure: keep the modal open; it now lists only the diners that failed
+    const lines = [
+      sent.length > 0 ? `Sent: ${sent.join(', ')}` : null,
+      `Not sent: ${failed.map(f => f.name).join(', ')}`,
+      '',
+      failed[0].message,
+      '',
+      'Tap Retry to send the rest.',
+    ].filter(line => line !== null);
+    Alert.alert('Some items were not sent', lines.join('\n'));
+  };
+
+  const handleClose = () => {
+    if (isSending) return;
+    setLastSendFailed(false);
+    onClose();
   };
 
   return (
-    <Modal 
-      visible={visible} 
-      transparent 
+    <Modal
+      visible={visible}
+      transparent
       animationType="fade"
       supportedOrientations={['landscape', 'portrait']}
     >
       <View style={styles.overlay}>
-        <TouchableOpacity 
-          style={styles.backdrop} 
+        <TouchableOpacity
+          style={styles.backdrop}
           activeOpacity={1}
-          onPress={onClose}
+          onPress={handleClose}
         />
-        
+
         <View style={[styles.modal, { backgroundColor: THEME.colors.darkBg }]}>
           {/* Title */}
           <View style={styles.title}>
@@ -112,25 +164,40 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
               Send to Kitchen
             </Text>
             <Text style={[styles.subtitle, { color: THEME.colors.textSecondary }]}>
-              Table {selectedTableNumber}
+              Table {selectedTableNumber} · {groups.length} {groups.length === 1 ? 'diner' : 'diners'}
             </Text>
           </View>
 
-          {/* Items List */}
+          {/* Items, grouped by diner */}
           <ScrollView style={styles.itemsContainer}>
-            {draftItems.map((item, index) => (
-              <View key={item.dishId} style={[styles.item, { borderBottomColor: THEME.colors.borderColor }]}>
-                <View style={styles.itemLeft}>
-                  <Text style={[styles.itemName, { color: THEME.colors.textPrimary }]}>
-                    {item.name}
+            {groups.map(group => (
+              <View key={group.tabId} style={styles.group}>
+                <View style={[styles.groupHeader, { borderBottomColor: THEME.colors.accent }]}>
+                  <Text style={[styles.groupName, { color: THEME.colors.accent }]}>
+                    {group.name}
                   </Text>
-                  <Text style={[styles.itemPrice, { color: THEME.colors.textSecondary }]}>
-                    €{(item.price / 100).toFixed(2)}
+                  <Text style={[styles.groupSubtotal, { color: THEME.colors.textSecondary }]}>
+                    €{(group.subtotal / 100).toFixed(2)}
                   </Text>
                 </View>
-                <Text style={[styles.itemQty, { color: THEME.colors.accent }]}>
-                  ×{item.quantity}
-                </Text>
+                {group.items.map(item => (
+                  <View
+                    key={`${group.dinerId}-${item.dishId}`}
+                    style={[styles.item, { borderBottomColor: THEME.colors.borderColor }]}
+                  >
+                    <View style={styles.itemLeft}>
+                      <Text style={[styles.itemName, { color: THEME.colors.textPrimary }]}>
+                        {item.name}
+                      </Text>
+                      <Text style={[styles.itemPrice, { color: THEME.colors.textSecondary }]}>
+                        €{(item.price / 100).toFixed(2)}
+                      </Text>
+                    </View>
+                    <Text style={[styles.itemQty, { color: THEME.colors.accent }]}>
+                      ×{item.quantity}
+                    </Text>
+                  </View>
+                ))}
               </View>
             ))}
           </ScrollView>
@@ -152,30 +219,28 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
 
           {/* Buttons */}
           <View style={styles.buttons}>
-            <TouchableOpacity 
+            <TouchableOpacity
               activeOpacity={0.7}
-              style={[styles.btn, styles.cancelBtn, { borderColor: THEME.colors.textSecondary }]}
-              onPress={() => {
-                console.log('Cancel pressed');
-                onClose();
-              }}
+              style={[styles.btn, styles.cancelBtn, { borderColor: THEME.colors.textSecondary, opacity: isSending ? 0.45 : 1 }]}
+              onPress={handleClose}
+              disabled={isSending}
             >
               <Text style={[styles.btnText, { color: THEME.colors.textSecondary }]}>
                 Cancel
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
+            <TouchableOpacity
               activeOpacity={0.85}
               style={[styles.btn, styles.confirmBtn, { backgroundColor: THEME.colors.accent }]}
               onPress={handleConfirm}
-              disabled={isLoading || isSubmitting}
+              disabled={isSending || groups.length === 0}
             >
-              {isLoading || isSubmitting ? (
+              {isSending ? (
                 <ActivityIndicator color={THEME.colors.textPrimary} />
               ) : (
                 <Text style={[styles.btnText, { color: THEME.colors.textPrimary }]}>
-                  Confirm
+                  {lastSendFailed ? 'Retry' : 'Send'}
                 </Text>
               )}
             </TouchableOpacity>
@@ -226,6 +291,24 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: THEME.spacing.lg,
     paddingVertical: THEME.spacing.md,
+  },
+  group: {
+    marginBottom: THEME.spacing.md,
+  },
+  groupHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: THEME.spacing.sm,
+    borderBottomWidth: 1,
+  },
+  groupName: {
+    fontSize: THEME.typography.sizes.base,
+    fontWeight: '700',
+  },
+  groupSubtotal: {
+    fontSize: THEME.typography.sizes.sm,
+    fontWeight: '600',
   },
   item: {
     flexDirection: 'row',
