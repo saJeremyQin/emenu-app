@@ -45,8 +45,16 @@ export interface DraftItem {
   price: number;
   quantity: number;
   notes?: string;
-  dinerId: string; // Associate draft items with specific diner
+  tableNumber: string; // Draft items belong to one table...
+  dinerId: string; // ...and one diner at that table
 }
+
+type DraftKey = { tableNumber: string; dinerId: string; dishId: string };
+
+const isSameDraft = (item: DraftItem, key: DraftKey) =>
+  item.tableNumber === key.tableNumber &&
+  item.dinerId === key.dinerId &&
+  item.dishId === key.dishId;
 
 export interface DinerTab {
   dinerId: string;
@@ -145,7 +153,10 @@ const orderSlice = createSlice({
       }
 
       state.currentOrder = null;
-      state.draftItems = [];
+      // Only this table's unsent items go; other tables keep theirs.
+      state.draftItems = currentTableNumber
+        ? state.draftItems.filter(item => item.tableNumber !== currentTableNumber)
+        : state.draftItems;
       state.error = null;
       state.selectedTableNumber = null;
       state.selectedDinerId = '0';
@@ -154,9 +165,7 @@ const orderSlice = createSlice({
 
     // 添加菜品到草稿
     addDraftItem: (state, action: PayloadAction<DraftItem>) => {
-      const existingIndex = state.draftItems.findIndex(
-        item => item.dishId === action.payload.dishId && item.dinerId === action.payload.dinerId
-      );
+      const existingIndex = state.draftItems.findIndex(item => isSameDraft(item, action.payload));
 
       if (existingIndex >= 0) {
         // 如果菜品已存在于当前diner，增加数量
@@ -170,17 +179,13 @@ const orderSlice = createSlice({
     // 更新草稿菜品数量
     updateDraftItemQuantity: (
       state,
-      action: PayloadAction<{ dishId: string; quantity: number; dinerId: string }>
+      action: PayloadAction<DraftKey & { quantity: number }>
     ) => {
-      const item = state.draftItems.find(
-        i => i.dishId === action.payload.dishId && i.dinerId === action.payload.dinerId
-      );
+      const item = state.draftItems.find(i => isSameDraft(i, action.payload));
       if (item) {
         item.quantity = Math.max(0, action.payload.quantity);
         if (item.quantity === 0) {
-          state.draftItems = state.draftItems.filter(
-            i => !(i.dishId === action.payload.dishId && i.dinerId === action.payload.dinerId)
-          );
+          state.draftItems = state.draftItems.filter(i => !isSameDraft(i, action.payload));
         }
       }
     },
@@ -188,32 +193,26 @@ const orderSlice = createSlice({
     // 更新草稿菜品备注
     updateDraftItemNotes: (
       state,
-      action: PayloadAction<{ dishId: string; notes: string; dinerId: string }>
+      action: PayloadAction<DraftKey & { notes: string }>
     ) => {
-      const item = state.draftItems.find(
-        i => i.dishId === action.payload.dishId && i.dinerId === action.payload.dinerId
-      );
+      const item = state.draftItems.find(i => isSameDraft(i, action.payload));
       if (item) {
         item.notes = action.payload.notes;
       }
     },
 
     // 删除草稿菜品
-    removeDraftItem: (state, action: PayloadAction<{ dishId: string; dinerId: string }>) => {
-      state.draftItems = state.draftItems.filter(
-        i => !(i.dishId === action.payload.dishId && i.dinerId === action.payload.dinerId)
-      );
+    removeDraftItem: (state, action: PayloadAction<DraftKey>) => {
+      state.draftItems = state.draftItems.filter(i => !isSameDraft(i, action.payload));
     },
 
-    // 清空草稿菜品（清除指定diner的，如果不指定则清除所有）
-    clearDraftItems: (state, action: PayloadAction<string | undefined>) => {
-      if (action.payload) {
-        // Clear only for the specified diner
-        state.draftItems = state.draftItems.filter(item => item.dinerId !== action.payload);
-      } else {
-        // Clear all draft items
-        state.draftItems = [];
-      }
+    // Clear one diner's unsent items at one table
+    clearDraftItems: (state, action: PayloadAction<{ tableNumber: string; dinerId: string }>) => {
+      // Called after that diner's send succeeds
+      const { tableNumber, dinerId } = action.payload;
+      state.draftItems = state.draftItems.filter(
+        item => !(item.tableNumber === tableNumber && item.dinerId === dinerId)
+      );
     },
 
     // 设置选中的桌号
