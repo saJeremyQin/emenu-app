@@ -4,6 +4,9 @@ import { useMemo, useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { RootState } from '../store/store';
 import { generateReceiptHTML, ReceiptData } from '../utils/receiptTemplate';
+import { gstIncluded } from '../utils/money';
+import { query as gqlQuery } from '../services/GraphQLService';
+import { GET_RESTAURANT } from '../graphql/queries';
 
 const { PrintModule } = NativeModules;
 const PRINTER_STORAGE_KEY = '@emenu/printer_config';
@@ -15,18 +18,41 @@ type SavedPrinterConfig = {
   serviceType?: string;
 };
 
-// 餐馆信息 - 后续可改为从后端 API 获取
-const fetchRestaurantInfo = async (): Promise<{
-  company: string;
-  address: string;
-  logo: string;
-}> => {
-  // TODO: 替换为真实的后端接口
-  return {
-    company: 'Forks and Chopsticks Asian Restaurant',
-    address: 'Unit 69/155 Brebner Dr, West Lakes SA 5021',
-    logo: 'https://emenu-app-resources.s3.ap-southeast-2.amazonaws.com/restaurant_logo.png',
-  };
+type RestaurantHeader = { company: string; address: string; logo: string };
+
+// Receipt header from getRestaurant, cached for the session after the first success.
+let cachedRestaurant: RestaurantHeader | null = null;
+
+const fetchRestaurantInfo = async (): Promise<RestaurantHeader> => {
+  if (cachedRestaurant) return cachedRestaurant;
+  try {
+    const response = await gqlQuery(GET_RESTAURANT);
+    const r = (response as any)?.getRestaurant;
+    if (r?.name) {
+      cachedRestaurant = { company: r.name, address: r.address || '', logo: r.logoUrl || '' };
+      return cachedRestaurant;
+    }
+  } catch (error) {
+    console.warn('[Receipt] Could not load restaurant details:', error);
+  }
+  // Still print the receipt without the header details rather than fail.
+  return { company: 'Receipt', address: '', logo: '' };
+};
+
+type MergedDish = { name: string; quantity: number; price: number };
+
+// One line per dish and unit price, so a price change mid-service can't break the line totals.
+const mergeDishes = (items: Array<{ name: string; quantity: number; price: number }>): MergedDish[] => {
+  const merged: { [key: string]: MergedDish } = {};
+  items.forEach(item => {
+    const key = `${item.name}|${item.price}`;
+    if (merged[key]) {
+      merged[key].quantity += item.quantity;
+    } else {
+      merged[key] = { name: item.name, quantity: item.quantity, price: item.price };
+    }
+  });
+  return Object.values(merged);
 };
 
 type ReceiptOrderLike = {
@@ -82,24 +108,9 @@ export const usePrintReceipt = () => {
 
     const restaurant = await fetchRestaurantInfo();
 
-    // 合并相同菜品
-    const mergedDishes: { [key: string]: { name: string; quantity: number; price: number } } = {};
-    items.forEach((item: any) => {
-      if (mergedDishes[item.name]) {
-        mergedDishes[item.name].quantity += item.quantity;
-      } else {
-        mergedDishes[item.name] = {
-          name: item.name,
-          quantity: item.quantity,
-          price: item.price,
-        };
-      }
-    });
-
-    const dishes = Object.values(mergedDishes);
-    const subtotal = dishes.reduce((sum, d) => sum + d.price * d.quantity, 0);
-    const tax = Math.round(subtotal * 0.1); // 10% GST
-    const total = subtotal + tax;
+    const dishes = mergeDishes(items);
+    // Menu prices include GST: the total is the sum of the items.
+    const total = dishes.reduce((sum, d) => sum + d.price * d.quantity, 0);
 
     const dinerCount = printAllDiners
       ? allDinerTabs.filter(tab => tab.tableNumber === selectedTableNumber).length
@@ -110,10 +121,8 @@ export const usePrintReceipt = () => {
       tableNumber: Number(selectedTableNumber) || 0,
       diners: dinerCount,
       dishes,
-      subtotal,
-      tax,
       total,
-      orderId: currentOrder?.id,
+      gst: gstIncluded(total),
       printTime: new Date().toLocaleString('en-AU', {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -121,7 +130,7 @@ export const usePrintReceipt = () => {
     };
 
     return generateReceiptHTML(receiptData);
-  }, [confirmedItems, allConfirmedItems, selectedTableNumber, allDinerTabs, currentOrder]);
+  }, [confirmedItems, allConfirmedItems, selectedTableNumber, allDinerTabs]);
 
   const getSavedPrinterConfig = useCallback(async (): Promise<SavedPrinterConfig | null> => {
     try {
@@ -324,23 +333,8 @@ export const usePrintReceipt = () => {
 
     const restaurant = await fetchRestaurantInfo();
 
-    const mergedDishes: { [key: string]: { name: string; quantity: number; price: number } } = {};
-    allItems.forEach(item => {
-      if (mergedDishes[item.name]) {
-        mergedDishes[item.name].quantity += item.quantity;
-      } else {
-        mergedDishes[item.name] = {
-          name: item.name,
-          quantity: item.quantity,
-          price: item.price,
-        };
-      }
-    });
-
-    const dishes = Object.values(mergedDishes);
-    const subtotal = dishes.reduce((sum, d) => sum + d.price * d.quantity, 0);
-    const tax = Math.round(subtotal * 0.1);
-    const total = subtotal + tax;
+    const dishes = mergeDishes(allItems);
+    const total = dishes.reduce((sum, d) => sum + d.price * d.quantity, 0);
 
     const uniqueDiners = new Set(
       orders
@@ -353,10 +347,8 @@ export const usePrintReceipt = () => {
       tableNumber: Number(selectedTableNumber) || 0,
       diners: uniqueDiners.size || 1,
       dishes,
-      subtotal,
-      tax,
       total,
-      orderId: undefined,
+      gst: gstIncluded(total),
       printTime: new Date().toLocaleString('en-AU', {
         dateStyle: 'medium',
         timeStyle: 'short',

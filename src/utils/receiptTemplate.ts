@@ -1,3 +1,12 @@
+import { formatMoney } from './money';
+
+const escapeHtml = (text: string): string =>
+  String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 export interface ReceiptData {
     restaurant: {
       company: string;
@@ -7,15 +16,13 @@ export interface ReceiptData {
     tableNumber: number;
     diners: number;
     dishes: { name: string; quantity: number; price: number }[];
-    subtotal: number;
-    tax: number;
-    total: number;
-    orderId?: string;
+    total: number; // sum of the items; menu prices include GST
+    gst: number; // GST included in the total (total / 11)
     printTime: string;
   }
   
 export const generateReceiptHTML = (data: ReceiptData): string => {
-const { restaurant, tableNumber, diners, dishes, subtotal, tax, total, orderId, printTime } = data;
+const { restaurant, tableNumber, diners, dishes, total, gst, printTime } = data;
 
 return `
     <html>
@@ -81,31 +88,21 @@ return `
             font-size: 22px;
             padding: 2px;
         }
-        table th:nth-child(1) {
-            width: 42%;
+        table th:nth-child(1), table td:nth-child(1) {
+            width: 46%;
             text-align: left;
             padding-left: 5px;
         }
-        table th:nth-child(2) {
+        table th:nth-child(2), table td:nth-child(2) {
             width: 8%;
             text-align: right;
         }
-        table th:nth-child(3) {
-            width: 50%;
-            text-align: right;
-            padding-right: 5px;
-        }
-        table td:nth-child(1) {
-            width: 42%;
-            text-align: left;
-            padding-left: 5px;
-        }
-        table td:nth-child(2) {
-            width: 8%;
+        table th:nth-child(3), table td:nth-child(3) {
+            width: 22%;
             text-align: right;
         }
-        table td:nth-child(3) {
-            width: 50%;
+        table th:nth-child(4), table td:nth-child(4) {
+            width: 24%;
             text-align: right;
             padding-right: 5px;
         }
@@ -114,12 +111,7 @@ return `
             border-top: 1px solid #ccc;
             justify-content: flex-end;
         }
-        .subTotal {
-            text-align: right;
-            font-size: 20px;
-            margin-right: 10px;
-        }
-        .tax {
+        .gst {
             text-align: right;
             font-size: 20px;
             margin-right: 10px;
@@ -142,9 +134,9 @@ return `
     <body>
         <div class="container">
         <div class="restaurantInfo">
-            <img class="logo" src="${restaurant.logo}" alt="Restaurant Logo">
-            <p class="company">${restaurant.company}</p>
-            <p class="address">${restaurant.address}</p>
+            ${restaurant.logo ? `<img class="logo" src="${escapeHtml(restaurant.logo)}" alt="">` : ''}
+            <p class="company">${escapeHtml(restaurant.company)}</p>
+            ${restaurant.address ? `<p class="address">${escapeHtml(restaurant.address)}</p>` : ''}
         </div>
         <div class="orderInfo">
             <p class="curTable">Table ${tableNumber}</p>
@@ -157,6 +149,7 @@ return `
                 <th>Item</th>
                 <th>Qty</th>
                 <th>Price</th>
+                <th>Amount</th>
                 </tr>
             </thead>
             <tbody>
@@ -164,9 +157,10 @@ return `
                 .map(
                     (dish) => `
                 <tr>
-                    <td>${dish.name}</td>
+                    <td>${escapeHtml(dish.name)}</td>
                     <td>${dish.quantity}</td>
-                    <td>$${(dish.price / 100).toFixed(2)}</td>
+                    <td>${formatMoney(dish.price)}</td>
+                    <td>${formatMoney(dish.price * dish.quantity)}</td>
                 </tr>`
                 )
                 .join('')}
@@ -174,12 +168,10 @@ return `
             </table>
         </div>
         <div class="totalInfo">
-            <p class="subTotal">Subtotal: $${(subtotal / 100).toFixed(2)}</p>
-            <p class="tax">Tax (10%): $${(tax / 100).toFixed(2)}</p>
-            <p class="totalAmount">Total: $${(total / 100).toFixed(2)}</p>
+            <p class="totalAmount">Total: ${formatMoney(total)}</p>
+            <p class="gst">Includes GST: ${formatMoney(gst)}</p>
         </div>
         <div class="footer">
-            ${orderId ? `<p>Order #${orderId}</p>` : ''}
             <p>${printTime}</p>
             <p>Thank you for dining with us!</p>
         </div>
