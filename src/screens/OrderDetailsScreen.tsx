@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { THEME } from '../config/theme';
+import { formatMoney } from '../utils/money';
 
 export default function OrderDetailsScreen() {
   const navigation = useNavigation<any>();
@@ -58,7 +59,7 @@ export default function OrderDetailsScreen() {
             </View>
             <View style={styles.itemRight}>
               <Text style={[styles.itemPrice, { color: THEME.colors.accent }]}>
-                €{(item.price / 100).toFixed(2)}
+                {formatMoney(item.price)}
               </Text>
               <View
                 style={[
@@ -93,7 +94,7 @@ export default function OrderDetailsScreen() {
             Total:
           </Text>
           <Text style={[styles.summaryTotal, { color: THEME.colors.accent }]}>
-            €{(order.totalPrice / 100).toFixed(2)}
+            {formatMoney(order.totalPrice)}
           </Text>
         </View>
 

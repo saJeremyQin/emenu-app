@@ -29,6 +29,7 @@ import { THEME } from '../config/theme';
 import { formatDateTime } from '../lib/dateUtils';
 import DishCard from '../components/DishCard';
 import OrderReviewScreen from './OrderReviewScreen';
+import { formatMoney } from '../utils/money';
 
 interface DraftItemUI extends Dish {
   quantity: number;
@@ -1047,7 +1048,7 @@ export default function MenuScreen() {
                                 {item.quantity}x
                               </Text>
                               <Text style={[styles.cartItemPrice, { color: THEME.colors.accent }]}>
-                                €{(item.price * item.quantity / 100).toFixed(2)}
+                                {formatMoney(item.price * item.quantity)}
                               </Text>
                             </View>
                           </View>
@@ -1104,7 +1105,7 @@ export default function MenuScreen() {
                     {item.quantity}x
                   </Text>
                   <Text style={[styles.cartItemPrice, { color: THEME.colors.accent }]}>
-                    €{(item.price * item.quantity / 100).toFixed(2)}
+                    {formatMoney(item.price * item.quantity)}
                   </Text>
                 </View>
               </View>
@@ -1139,7 +1140,7 @@ export default function MenuScreen() {
                     {item.quantity}x
                   </Text>
                   <Text style={[styles.cartItemPrice, { color: '#999', textDecorationLine: 'line-through' }]}>
-                    €{(item.price * item.quantity / 100).toFixed(2)}
+                    {formatMoney(item.price * item.quantity)}
                   </Text>
                 </View>
               </View>
@@ -1166,7 +1167,7 @@ export default function MenuScreen() {
                 Confirmed:
               </Text>
               <Text style={[styles.summaryValue, { color: THEME.colors.accent }]}>
-                €{(totalConfirmedAmount / 100).toFixed(2)}
+                {formatMoney(totalConfirmedAmount)}
               </Text>
             </View>
           )}
@@ -1176,7 +1177,7 @@ export default function MenuScreen() {
                 New Items:
               </Text>
               <Text style={[styles.summaryValue, { color: THEME.colors.accent }]}>
-                €{(totalPrice / 100).toFixed(2)}
+                {formatMoney(totalPrice)}
               </Text>
             </View>
           )}
@@ -1185,7 +1186,7 @@ export default function MenuScreen() {
               Total:
             </Text>
             <Text style={[styles.summaryTotal, { color: THEME.colors.accent }]}>
-              €{((totalConfirmedAmount + totalPrice) / 100).toFixed(2)}
+              {formatMoney(totalConfirmedAmount + totalPrice)}
             </Text>
           </View>
           {tableDraftCount > 0 && (

@@ -14,6 +14,7 @@ import { RootState, AppDispatch } from '../store/store';
 import { clearDraftItems, DraftItem } from '../store/orderSlice';
 import { useConfirmOrderItems } from '../hooks/useOrder';
 import { THEME } from '../config/theme';
+import { formatMoney } from '../utils/money';
 
 interface OrderReviewModalProps {
   visible: boolean;
@@ -177,7 +178,7 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
                     {group.name}
                   </Text>
                   <Text style={[styles.groupSubtotal, { color: THEME.colors.textSecondary }]}>
-                    €{(group.subtotal / 100).toFixed(2)}
+                    {formatMoney(group.subtotal)}
                   </Text>
                 </View>
                 {group.items.map(item => (
@@ -190,7 +191,7 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
                         {item.name}
                       </Text>
                       <Text style={[styles.itemPrice, { color: THEME.colors.textSecondary }]}>
-                        €{(item.price / 100).toFixed(2)}
+                        {formatMoney(item.price)}
                       </Text>
                     </View>
                     <Text style={[styles.itemQty, { color: THEME.colors.accent }]}>
@@ -209,7 +210,7 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
                 Total:
               </Text>
               <Text style={[styles.summaryTotal, { color: THEME.colors.accent }]}>
-                €{(totalPrice / 100).toFixed(2)}
+                {formatMoney(totalPrice)}
               </Text>
             </View>
             <Text style={[styles.itemCount, { color: THEME.colors.textSecondary }]}>
