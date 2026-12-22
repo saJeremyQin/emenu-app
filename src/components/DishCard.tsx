@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { THEME } from '../config/theme';
+import { formatMoney } from '../utils/money';
 
 interface DishCardProps {
   id: string;
@@ -90,7 +91,7 @@ export default function DishCard({
         {/* Footer: Price + Control */}
         <View style={styles.footer}>
           <Text style={[styles.price, { color: THEME.colors.accent }]}>
-            €{(price / 100).toFixed(2)}
+            {formatMoney(price)}
           </Text>
 
           {quantity > 0 ? (
