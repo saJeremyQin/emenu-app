@@ -5,8 +5,6 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
-  Platform,
 } from 'react-native';
 import { THEME } from '../config/theme';
 import { formatMoney } from '../utils/money';

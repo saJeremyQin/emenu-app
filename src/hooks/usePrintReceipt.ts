@@ -69,6 +69,29 @@ type ReceiptOrderLike = {
   }>;
 };
 
+// 错误分类辅助函数 (pure, so it lives outside the hook)
+const classifyPrintError = (error: any) => {
+  const msg = (error?.message || error?.localizedDescription || '').toLowerCase();
+  const description = error?.localizedDescription?.toLowerCase() || '';
+  
+  if (msg.includes('timeout') || description.includes('timeout')) {
+    return 'TIMEOUT';
+  }
+  if (msg.includes('connect') || description.includes('failed to connect') || description.includes('refused')) {
+    return 'CONNECTION_FAILED';
+  }
+  if (msg.includes('resolve') || description.includes('failed to resolve')) {
+    return 'DNS_RESOLUTION';
+  }
+  if (msg.includes('send') || description.includes('failed while sending')) {
+    return 'TRANSMISSION_ERROR';
+  }
+  if (msg.includes('cancel')) {
+    return 'USER_CANCELLED';
+  }
+  return 'UNKNOWN';
+};
+
 export const usePrintReceipt = () => {
   const currentOrder = useSelector((state: RootState) => state.order.currentOrder);
   const selectedTableNumber = useSelector((state: RootState) => state.order.selectedTableNumber);
@@ -146,28 +169,6 @@ export const usePrintReceipt = () => {
     }
   }, []);
 
-  // 错误分类辅助函数
-  const classifyPrintError = (error: any) => {
-    const msg = (error?.message || error?.localizedDescription || '').toLowerCase();
-    const description = error?.localizedDescription?.toLowerCase() || '';
-    
-    if (msg.includes('timeout') || description.includes('timeout')) {
-      return 'TIMEOUT';
-    }
-    if (msg.includes('connect') || description.includes('failed to connect') || description.includes('refused')) {
-      return 'CONNECTION_FAILED';
-    }
-    if (msg.includes('resolve') || description.includes('failed to resolve')) {
-      return 'DNS_RESOLUTION';
-    }
-    if (msg.includes('send') || description.includes('failed while sending')) {
-      return 'TRANSMISSION_ERROR';
-    }
-    if (msg.includes('cancel')) {
-      return 'USER_CANCELLED';
-    }
-    return 'UNKNOWN';
-  };
 
   // 日志记录打印降级事件
   const logPrintFallback = useCallback((reason: string, printerIP: string | undefined, error: any) => {
@@ -292,7 +293,7 @@ export const usePrintReceipt = () => {
         errorMessages[errorType] || error.message || 'Failed to print receipt.'
       );
     }
-  }, [buildReceiptHTML, printWithLanFallback, classifyPrintError]);
+  }, [buildReceiptHTML, printWithLanFallback]);
 
   const previewReceipt = useCallback(async (printAllDiners: boolean = true) => {
     try {

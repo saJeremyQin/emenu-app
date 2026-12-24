@@ -1,4 +1,7 @@
 // NativeWind type definitions for React Native components
+// The generic parameters (T, S) must match React Native's own declarations for the
+// interfaces to merge, so they stay even though they're unused here.
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import 'react-native';
 
 declare module 'react-native' {

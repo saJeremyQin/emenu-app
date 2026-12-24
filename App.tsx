@@ -53,37 +53,36 @@ function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    // Lock to landscape mode for iPad/tablets
-    Orientation.lockToLandscape();
-    
-    // Initialize app and monitor auth state
-    initializeApp();
-  }, []);
-
   const checkAuthState = useCallback(async () => {
     try {
       console.log('[Auth] Checking authentication state');
       const user = await getCurrentUser();
       console.log('[Auth] Current user:', user?.username);
       setIsAuthenticated(true);
-    } catch (error) {
+    } catch {
       console.log('[Auth] No authenticated user found');
       setIsAuthenticated(false);
     }
   }, []);
 
-  const initializeApp = async () => {
-    try {
-      // Check if user is already authenticated
-      await checkAuthState();
-    } catch (error) {
-      console.error('[App] Initialization error:', error);
-      setIsAuthenticated(false);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Runs once: checkAuthState never changes (useCallback with no dependencies).
+  useEffect(() => {
+    // Lock to landscape mode for iPad/tablets
+    Orientation.lockToLandscape();
+
+    const initializeApp = async () => {
+      try {
+        // Check if user is already authenticated
+        await checkAuthState();
+      } catch (error) {
+        console.error('[App] Initialization error:', error);
+        setIsAuthenticated(false);
+      } finally {
+        setLoading(false);
+      }
+    };
+    initializeApp();
+  }, [checkAuthState]);
 
   // Monitor authentication state changes
   useEffect(() => {

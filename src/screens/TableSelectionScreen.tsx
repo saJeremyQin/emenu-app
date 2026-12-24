@@ -33,10 +33,8 @@ export default function TableSelectionScreen() {
   const dispatch = useDispatch<AppDispatch>();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const selectedTableNumber = useSelector((state: RootState) => state.order.selectedTableNumber);
-  const currentOrder = useSelector((state: RootState) => state.order.currentOrder);
   const allActiveOrders = useSelector((state: RootState) => state.order.allActiveOrders);
-  const [dimensions, setDimensions] = useState(Dimensions.get('window'));
+  const [dimensions] = useState(Dimensions.get('window'));
   const [tableSummaries, setTableSummaries] = useState<Record<string, TableSummary>>({});
 
   const isLandscape = dimensions.width > dimensions.height;

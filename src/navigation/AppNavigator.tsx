@@ -58,7 +58,7 @@ const handleLogout = () => {
         onPress: async () => {
           try {
             await signOut();
-          } catch (error) {
+          } catch {
             Alert.alert('Error', 'Failed to sign out. Please try again.');
           }
         },
@@ -102,7 +102,7 @@ const AppTabs = () => {
             fontSize: 12,
             marginTop: 4,
           },
-          tabBarIcon: ({focused}) => {
+          tabBarIcon: () => {
             let label = '';
             if (route.name === 'Ordering') {
               label = '🍴';

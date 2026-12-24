@@ -18,12 +18,10 @@ import { useCancelOrderItem, usePayOrder } from '../hooks/useOrder';
 import { useDinerOrders } from '../hooks/useDinerOrders';
 import { usePrintReceipt } from '../hooks/usePrintReceipt';
 import {
-  selectDishTypes,
   selectDishesByType,
   selectActiveDishTypes,
   fetchDishesAndTypes,
   Dish,
-  DishType,
 } from '../store/dishesSlice';
 import { THEME } from '../config/theme';
 import { formatDateTime } from '../lib/dateUtils';
@@ -177,6 +175,9 @@ export default function MenuScreen() {
       console.log('📡 MenuScreen: Loading dishes from GraphQL...');
       dispatch(fetchDishesAndTypes());
     }
+    // Mount only, on purpose: with these values as dependencies a failed fetch would
+    // leave them unchanged-but-empty and retry in a loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 监控 currentOrder 变化（用于调试）
@@ -303,17 +304,12 @@ export default function MenuScreen() {
     }
   };
 
-  const isSelectedDinerPaid = useMemo(() => {
-    if (!selectedTableNumber) return false;
-
-    // Active backend orders are the source of truth for unpaid diners.
-    if (hasActiveOrderForDiner(selectedDinerIdStr)) {
-      return false;
-    }
-
-    const hasPaidSnapshot = !!getPaidOrderForDiner(selectedTableNumber, selectedDinerIdStr);
-    return hasPaidSnapshot;
-  }, [selectedTableNumber, selectedDinerIdStr, tableOrders]);
+  // Not memoised: paid snapshots live in a ref, which a memo can't track, and the check is cheap.
+  // Active backend orders are the source of truth for unpaid diners.
+  const isSelectedDinerPaid =
+    !!selectedTableNumber &&
+    !hasActiveOrderForDiner(selectedDinerIdStr) &&
+    !!getPaidOrderForDiner(selectedTableNumber, selectedDinerIdStr);
 
   const guardPaidDinerEditAction = () => {
     if (!isSelectedDinerPaid) {
@@ -787,7 +783,7 @@ export default function MenuScreen() {
     
     console.log('🔍 MenuScreen: Checking batches', {
       totalBatches: displayOrder.batches.length,
-      selectedDinerId,
+      selectedDinerId: selectedDinerIdStr,
       batchesDetail: displayOrder.batches.map((b: any, idx: number) => ({
         index: idx,
         batchId: b.batchId,
@@ -806,7 +802,7 @@ export default function MenuScreen() {
       console.log(`  Batch ${batch.batchId}: dinerId=${batch.dinerId}, isForCurrentDiner=${isForCurrentDiner}, hasConfirmedItems=${hasConfirmedItems}`);
       return isForCurrentDiner && hasConfirmedItems;
     });
-    console.log('🔍 MenuScreen: Confirmed batches for diner', selectedDinerId, {
+    console.log('🔍 MenuScreen: Confirmed batches for diner', selectedDinerIdStr, {
       batchesCount: batchesWithConfirmed.length,
       batches: batchesWithConfirmed,
     });
@@ -831,7 +827,6 @@ export default function MenuScreen() {
   }, [displayOrder, selectedDinerIdStr]);
 
   const totalConfirmedAmount = confirmedItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const totalCancelledAmount = cancelledItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
 
   const gridColumns = getMenuColumns();
   const menuWidth = isLandscape ? dimensions.width * 0.6 : dimensions.width;

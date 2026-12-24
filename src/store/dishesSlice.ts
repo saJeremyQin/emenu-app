@@ -1,5 +1,4 @@
-import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { Alert } from 'react-native';
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import GraphQLService from '../services/GraphQLService';
 import { LIST_DISH_TYPES, LIST_DISHES } from '../graphql/queries';
 import { RootState } from './store';
@@ -141,7 +140,7 @@ const dishesSlice = createSlice({
         state.error = action.payload as string;
       })
       // Handle fetchDishes
-      .addCase(fetchDishes.pending, (state) => {
+      .addCase(fetchDishes.pending, () => {
         // Don't set isLoading to true here to keep UI responsive
       })
       .addCase(fetchDishes.fulfilled, (state, action) => {
