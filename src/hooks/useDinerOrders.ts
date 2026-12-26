@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState, AppDispatch } from '../store/store';
-import { setCurrentOrder, setDinerInfo, setError, setDinerOrderId } from '../store/orderSlice';
+import { setCurrentOrder, setDinerInfo, setError, setDinerOrderId, syncTableTabs } from '../store/orderSlice';
 import { query as gqlQuery } from '../services/GraphQLService';
 import { GET_TABLE_STATUS } from '../graphql/queries';
 
@@ -22,6 +22,10 @@ export function useDinerOrders() {
     return [];
   });
   const [isLoading, setIsLoading] = useState(false);
+  // The table whose orders last loaded from the server, and the last load's error.
+  // Until a table has loaded, this device may not know its tabs, so sending is blocked.
+  const [loadedTableNumber, setLoadedTableNumber] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const lastTableNumberRef = useRef<string | undefined>(undefined);
 
   // Whenever selectedTableNumber changes, immediately populate tableOrders from
@@ -54,24 +58,28 @@ export function useDinerOrders() {
         tableNumber: selectedTableNumber,
       });
 
-      const tableStatus = (response as any).getTableStatus;
-      const activeOrders = tableStatus?.activeOrders || [];
+      const tableStatus = (response as any)?.getTableStatus;
+      // null is an error, not an empty table: it is what AppSync returns for a query
+      // with no resolver, which once hid every open table.
+      if (!tableStatus) {
+        throw new Error('The server returned no table status.');
+      }
+      const activeOrders = tableStatus.activeOrders || [];
 
       setTableOrders(activeOrders);
-      activeOrders.forEach((order: any) => {
-        if (order?.id && order?.dinerId) {
-          dispatch(setDinerOrderId({
-            dinerId: String(order.dinerId),
-            orderId: String(order.id),
-            tableNumber: String(selectedTableNumber),
-          }));
-        }
-      });
+      dispatch(syncTableTabs({
+        tableNumber: String(selectedTableNumber),
+        orders: activeOrders,
+      }));
       dispatch(setError(null));
+      setLoadError(null);
+      setLoadedTableNumber(String(selectedTableNumber));
       return activeOrders;
     } catch (error) {
       console.error('❌ Failed to refresh table orders:', error);
-      dispatch(setError(`Failed to load table orders: ${(error as any).message}`));
+      const message = `Failed to load table orders: ${(error as any).message}`;
+      dispatch(setError(message));
+      setLoadError(message);
       throw error;
     } finally {
       setIsLoading(false);
@@ -190,5 +198,7 @@ export function useDinerOrders() {
     dispatch(setCurrentOrder(dinerOrder));
   }, [selectedDinerId, selectedTableNumber, tableOrders, currentOrder?.id, currentOrder?.dinerId, dispatch]);
 
-  return { isLoading, tableOrders, refreshTableOrders };
+  const isTableLoaded = !!selectedTableNumber && loadedTableNumber === String(selectedTableNumber);
+
+  return { isLoading, isTableLoaded, loadError, tableOrders, refreshTableOrders };
 }

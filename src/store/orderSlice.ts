@@ -106,6 +106,13 @@ function stripDinerSuffix(tabId: string): string {
   return tabId.replace(/-\d+$/, '');
 }
 
+// Diner ids are "0", "1", "2"...; sort them as numbers so "10" comes after "9".
+const byDinerId = (a: DinerTab, b: DinerTab) =>
+  Number(a.dinerId) - Number(b.dinerId) || a.dinerId.localeCompare(b.dinerId);
+
+// An open order as the server returns it, enough to rebuild its tab.
+type OpenOrderRef = Pick<Order, 'id' | 'dinerId' | 'tabId'>;
+
 const orderSlice = createSlice({
   name: 'order',
   initialState,
@@ -262,6 +269,56 @@ const orderSlice = createSlice({
       state.selectedTabId = action.payload.tabId;
     },
 
+    // Rebuild a table's tabs from its open orders on the server. Tabs live only in memory,
+    // so without this they vanish after an app restart, and a second device never sees
+    // them. Each restored tab takes the server's tabId: the backend finds an order by
+    // table, dinerId and tabId, so sending with a new tabId would start a second order
+    // for the same diner. Tabs added on this device and not yet sent are kept as they are.
+    syncTableTabs: (
+      state,
+      action: PayloadAction<{ tableNumber: string; orders: OpenOrderRef[] }>
+    ) => {
+      const { tableNumber, orders } = action.payload;
+
+      orders.forEach(order => {
+        if (!order?.id || order.dinerId == null || !order.tabId) return;
+        const dinerId = String(order.dinerId);
+        const tab = state.dinerTabs.find(
+          t => t.tableNumber === tableNumber && t.dinerId === dinerId
+        );
+        if (tab) {
+          tab.tabId = String(order.tabId);
+          tab.orderId = String(order.id);
+          tab.checkoutState = 'payable';
+        } else {
+          state.dinerTabs.push({
+            dinerId,
+            tabId: String(order.tabId),
+            // Names typed on another device (or before a restart) aren't saved on the server.
+            name: dinerId === '0' ? '🍴' : `Bill ${Number(dinerId) + 1}`,
+            tableNumber,
+            orderId: String(order.id),
+            checkoutState: 'payable',
+          });
+        }
+      });
+
+      // Restored tabs were appended; keep this table's tabs in diner order.
+      const tableTabs = state.dinerTabs.filter(t => t.tableNumber === tableNumber).sort(byDinerId);
+      state.dinerTabs = [
+        ...state.dinerTabs.filter(t => t.tableNumber !== tableNumber),
+        ...tableTabs,
+      ];
+
+      // The selected tab may have a new tabId now.
+      if (state.selectedTableNumber === tableNumber) {
+        const selected = tableTabs.find(t => t.dinerId === String(state.selectedDinerId));
+        if (selected) {
+          state.selectedTabId = selected.tabId;
+        }
+      }
+    },
+
     // 记录某个 diner 当前活跃订单 id（用于 mark paid 直接命中）
     setDinerOrderId: (
       state,
@@ -325,7 +382,11 @@ const orderSlice = createSlice({
       // Count diners for current table only
       const tableNumber = state.selectedTableNumber;
       const tableDiners = state.dinerTabs.filter(tab => tab.tableNumber === tableNumber);
-      const nextDinerId = tableDiners.length.toString();
+      // One more than the highest id, not the count: restored tabs can have gaps
+      // (e.g. 0 and 2 after diner 1 paid), and a count would reuse an id in use.
+      const nextDinerId = String(
+        tableDiners.reduce((max, tab) => Math.max(max, Number(tab.dinerId) || 0), -1) + 1
+      );
       const defaultTab = tableDiners.find(tab => tab.dinerId === '0');
       const sessionPrefix = defaultTab
         ? stripDinerSuffix(defaultTab.tabId)
@@ -458,6 +519,7 @@ export const {
   clearDraftItems,
   setSelectedTable,
   setDinerInfo,
+  syncTableTabs,
   setDinerOrderId,
   setDinerCheckoutState,
   clearDinerOrderIdsForTable,
