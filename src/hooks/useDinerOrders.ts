@@ -188,7 +188,7 @@ export function useDinerOrders() {
       tabId: dinerOrder.tabId,
     });
     dispatch(setCurrentOrder(dinerOrder));
-  }, [selectedDinerId, tableOrders, currentOrder?.id, dispatch]);
+  }, [selectedDinerId, selectedTableNumber, tableOrders, currentOrder?.id, currentOrder?.dinerId, dispatch]);
 
   return { isLoading, tableOrders, refreshTableOrders };
 }

@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { Provider as ReduxProvider, useDispatch } from 'react-redux';
-import { NavigationContainer } from '@react-navigation/native';
 import { store, AppDispatch } from './store/store';
 import { fetchDishesAndTypes } from './store/dishesSlice';
 import AppNavigator from './navigation/AppNavigator';

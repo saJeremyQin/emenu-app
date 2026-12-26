@@ -20,7 +20,7 @@ export const useScreenDimensions = (): ScreenDimensions => {
   });
 
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window, screen }: { window: ScaledSize; screen: ScaledSize }) => {
+    const subscription = Dimensions.addEventListener('change', ({ window }: { window: ScaledSize }) => {
       setDimensions({
         width: window.width,
         height: window.height,

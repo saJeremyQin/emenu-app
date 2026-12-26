@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
-  Dimensions,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { signIn } from 'aws-amplify/auth';
@@ -16,23 +15,11 @@ import { APP_ENV } from '../config/aws-config';
 
 type LoginScreenProps = NativeStackScreenProps<any, 'Auth'>;
 
-const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
+const LoginScreen: React.FC<LoginScreenProps> = () => {
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [dimensions, setDimensions] = useState(Dimensions.get('window'));
-
-  const isLandscape = dimensions.width > dimensions.height;
-  const isTablet = dimensions.width > 600;
-
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      setDimensions(window);
-    });
-
-    return () => subscription?.remove();
-  }, []);
 
   const handleLogin = async (): Promise<void> => {
     if (!email || !password) {
