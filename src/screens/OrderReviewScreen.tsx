@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState, AppDispatch } from '../store/store';
-import { clearDraftItems, DraftItem } from '../store/orderSlice';
+import { clearDraftItems, DraftItem, tabLabel } from '../store/orderSlice';
 import { useConfirmOrderItems } from '../hooks/useOrder';
 import { THEME } from '../config/theme';
 import { formatMoney } from '../utils/money';
@@ -24,7 +24,8 @@ interface OrderReviewModalProps {
 interface DinerGroup {
   dinerId: string;
   tabId: string;
-  name: string;
+  name: string; // the tab's label, e.g. "Bill 2 · Bob"
+  tabName: string; // the typed name alone, '' when none
   items: DraftItem[];
   subtotal: number;
 }
@@ -58,7 +59,8 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
         return {
           dinerId: String(tab.dinerId),
           tabId: String(tab.tabId),
-          name: tab.name,
+          name: tabLabel(tab),
+          tabName: tab.name,
           items,
           subtotal: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
         };
@@ -99,6 +101,8 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
             tableNumber: selectedTableNumber,
             dinerId: group.dinerId,
             tabId: group.tabId,
+            // Saved by the backend with the order, so every device shows the same label
+            tabName: group.tabName || undefined,
             items: group.items.map(item => ({
               dishId: item.dishId,
               quantity: item.quantity,

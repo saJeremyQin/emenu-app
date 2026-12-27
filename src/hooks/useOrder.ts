@@ -17,6 +17,7 @@ export function useConfirmOrderItems() {
       tableNumber: string;
       dinerId: string;
       tabId: string;
+      tabName?: string;
       items: Array<{
         dishId: string;
         quantity: number;

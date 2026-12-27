@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigation } from '@react-navigation/native';
 import { RootState, AppDispatch } from '../store/store';
-import { addDraftItem, updateDraftItemQuantity, removeDraftItem, addDinerTab, setDinerInfo, setCurrentOrder, completeDiningSession, clearDinerOrderIdsForTable, setDinerOrderId, setDinerCheckoutState, DinerTab } from '../store/orderSlice';
+import { addDraftItem, updateDraftItemQuantity, removeDraftItem, addDinerTab, setDinerInfo, setCurrentOrder, completeDiningSession, clearDinerOrderIdsForTable, setDinerOrderId, setDinerCheckoutState, DinerTab, tabLabel, TAB_NAME_MAX_LENGTH } from '../store/orderSlice';
 import { useCancelOrderItem, usePayOrder } from '../hooks/useOrder';
 import { useDinerOrders } from '../hooks/useDinerOrders';
 import { usePrintReceipt } from '../hooks/usePrintReceipt';
@@ -699,8 +699,8 @@ export default function MenuScreen() {
 
   const handleAddDinerTab = () => {
     Alert.prompt(
-      'Add Diner',
-      'Enter diner name (e.g., Bob, Alice):',
+      'Add Bill',
+      `A name helps tell the bills apart (e.g. Bob). Optional, up to ${TAB_NAME_MAX_LENGTH} characters.`,
       [
         {
           text: 'Cancel',
@@ -709,10 +709,9 @@ export default function MenuScreen() {
         },
         {
           text: 'Add',
+          // Without a name the tab is just "Bill N"
           onPress: (name) => {
-            if (name && name.trim()) {
-              dispatch(addDinerTab({ name: name.trim() }));
-            }
+            dispatch(addDinerTab({ name: name ?? '' }));
           },
         },
       ],
@@ -968,7 +967,7 @@ export default function MenuScreen() {
                   },
                 ]}
               >
-                {statusLabel ? `${tab.name} · ${statusLabel}` : tab.name}
+                {statusLabel ? `${tabLabel(tab)} · ${statusLabel}` : tabLabel(tab)}
               </Text>
             </TouchableOpacity>
           );

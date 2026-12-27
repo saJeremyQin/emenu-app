@@ -53,6 +53,7 @@ export const GET_TABLE_STATUS = gql`
         tableNumber
         dinerId
         tabId
+        tabName
         status
         totalConfirmedAmount
         paidAmount

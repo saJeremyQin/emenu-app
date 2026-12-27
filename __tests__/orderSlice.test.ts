@@ -3,12 +3,15 @@ import reducer, {
   setDinerInfo,
   setSelectedTable,
   syncTableTabs,
+  tabLabel,
 } from '../src/store/orderSlice';
 
 // A table's tabs are rebuilt from its open orders on the server (syncTableTabs), so they
 // survive an app restart and every device sends to the same order.
 
-const order = (dinerId: string, tabId: string) => ({ id: `order-${dinerId}`, dinerId, tabId });
+const order = (dinerId: string, tabId: string, tabName?: string) => ({
+  id: `order-${dinerId}`, dinerId, tabId, tabName,
+});
 
 // What a device with nothing in memory has after opening table 5: one new local tab.
 const freshTable = () => reducer(undefined, setSelectedTable('5'));
@@ -28,7 +31,7 @@ describe('syncTableTabs', () => {
       ['1', 'tab-5-abc-1', 'order-1', 'payable'],
       ['2', 'tab-5-abc-2', 'order-2', 'payable'],
     ]);
-    expect(tabsOf(state).map(t => t.name)).toEqual(['🍴', 'Bill 2', 'Bill 3']);
+    expect(tabsOf(state).map(tabLabel)).toEqual(['Bill 1', 'Bill 2', 'Bill 3']);
   });
 
   it('replaces the new local tabId of the first tab, so sending adds to the same order', () => {
@@ -53,9 +56,26 @@ describe('syncTableTabs', () => {
       orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1')],
     }));
 
-    expect(tabsOf(state).map(t => [t.dinerId, t.name])).toEqual([['0', '🍴'], ['1', 'Bob'], ['2', 'Alice']]);
+    expect(tabsOf(state).map(t => [t.dinerId, t.name])).toEqual([['0', ''], ['1', 'Bob'], ['2', 'Alice']]);
     expect(tabsOf(state)[2].tabId).toBe(aliceTabId);
     expect(tabsOf(state)[2].orderId).toBeUndefined();
+  });
+
+  it('restores the names saved on the server, which win over a local name', () => {
+    let state = reducer(freshTable(), addDinerTab({ name: 'Robert' }));
+    state = reducer(state, syncTableTabs({
+      tableNumber: '5',
+      orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1', 'Bob'), order('2', 'tab-5-abc-2', 'Alice')],
+    }));
+
+    expect(tabsOf(state).map(tabLabel)).toEqual(['Bill 1', 'Bill 2 · Bob', 'Bill 3 · Alice']);
+  });
+
+  it('keeps a local name when the server has none yet', () => {
+    let state = reducer(freshTable(), addDinerTab({ name: 'Bob' }));
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('1', 'tab-5-abc-1', null as any)] }));
+
+    expect(tabLabel(tabsOf(state)[1])).toBe('Bill 2 · Bob');
   });
 
   it('keeps tabs in diner order and leaves other tables alone', () => {
@@ -82,6 +102,14 @@ describe('syncTableTabs', () => {
 });
 
 describe('addDinerTab', () => {
+  it('makes the name optional and cuts it to 20 characters', () => {
+    let state = reducer(freshTable(), addDinerTab({ name: '   ' }));
+    state = reducer(state, addDinerTab({ name: '  Bartholomew Montgomery  ' }));
+
+    expect(tabsOf(state).map(t => t.name)).toEqual(['', '', 'Bartholomew Montgome']);
+    expect(tabsOf(state).map(tabLabel)).toEqual(['Bill 1', 'Bill 2', 'Bill 3 · Bartholomew Montgome']);
+  });
+
   it('uses the next id after the highest, so a gap left by a paid diner is not reused', () => {
     // Diner 1 paid on another device, so only diners 0 and 2 are open.
     let state = reducer(freshTable(), syncTableTabs({
@@ -92,5 +120,13 @@ describe('addDinerTab', () => {
 
     expect(tabsOf(state).map(t => t.dinerId)).toEqual(['0', '2', '3']);
     expect(tabsOf(state)[2].tabId).toBe('tab-5-abc-3');
+  });
+});
+
+describe('tabLabel', () => {
+  it('numbers from the default tab and adds the name when there is one', () => {
+    expect(tabLabel({ dinerId: '0', name: '' })).toBe('Bill 1');
+    expect(tabLabel({ dinerId: '1', name: 'Bob' })).toBe('Bill 2 · Bob');
+    expect(tabLabel({ dinerId: '9', name: '' })).toBe('Bill 10');
   });
 });

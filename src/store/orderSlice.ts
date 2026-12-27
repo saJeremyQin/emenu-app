@@ -28,6 +28,7 @@ export interface Order {
   tableNumber: string;
   dinerId: string;
   tabId: string;
+  tabName?: string | null; // optional name typed for the tab, saved by its first send
   batches: OrderBatch[];
   totalConfirmedAmount: number;
   paidAmount?: number;
@@ -59,7 +60,7 @@ const isSameDraft = (item: DraftItem, key: DraftKey) =>
 export interface DinerTab {
   dinerId: string;
   tabId: string;
-  name: string; // '🍴' for default, or user-provided name like 'Bob', 'Alice'
+  name: string; // optional name typed by the waiter ('Bob'), '' when none; see tabLabel
   tableNumber: string; // Associate diner with specific table
   orderId?: string; // Active backend order id for this diner in current table session
   checkoutState?: 'editing' | 'sending' | 'payable';
@@ -111,7 +112,18 @@ const byDinerId = (a: DinerTab, b: DinerTab) =>
   Number(a.dinerId) - Number(b.dinerId) || a.dinerId.localeCompare(b.dinerId);
 
 // An open order as the server returns it, enough to rebuild its tab.
-type OpenOrderRef = Pick<Order, 'id' | 'dinerId' | 'tabId'>;
+type OpenOrderRef = Pick<Order, 'id' | 'dinerId' | 'tabId' | 'tabName'>;
+
+// Same limit as the backend's tabName.
+export const TAB_NAME_MAX_LENGTH = 20;
+
+// What a tab is called everywhere: numbered from the default tab (Bill 1, Bill 2...), with
+// the typed name when there is one ("Bill 2 · Bob"). The number is dinerId + 1, so it never
+// shifts when another bill pays and leaves.
+export function tabLabel(tab: Pick<DinerTab, 'dinerId' | 'name'>): string {
+  const label = `Bill ${Number(tab.dinerId) + 1}`;
+  return tab.name ? `${label} · ${tab.name}` : label;
+}
 
 const orderSlice = createSlice({
   name: 'order',
@@ -242,7 +254,7 @@ const orderSlice = createSlice({
         state.dinerTabs.push({
           dinerId: '0',
           tabId: defaultTabId,
-          name: '🍴',
+          name: '',
           tableNumber,
           orderId: undefined,
           checkoutState: 'editing',
@@ -286,16 +298,20 @@ const orderSlice = createSlice({
         const tab = state.dinerTabs.find(
           t => t.tableNumber === tableNumber && t.dinerId === dinerId
         );
+        // The server's name wins: it is the one every device shows.
+        const serverName = order.tabName ? String(order.tabName) : '';
         if (tab) {
           tab.tabId = String(order.tabId);
           tab.orderId = String(order.id);
           tab.checkoutState = 'payable';
+          if (serverName) {
+            tab.name = serverName;
+          }
         } else {
           state.dinerTabs.push({
             dinerId,
             tabId: String(order.tabId),
-            // Names typed on another device (or before a restart) aren't saved on the server.
-            name: dinerId === '0' ? '🍴' : `Bill ${Number(dinerId) + 1}`,
+            name: serverName,
             tableNumber,
             orderId: String(order.id),
             checkoutState: 'payable',
@@ -394,7 +410,8 @@ const orderSlice = createSlice({
       const newTab: DinerTab = {
         dinerId: nextDinerId,
         tabId: `${sessionPrefix}-${nextDinerId}`,
-        name: action.payload.name,
+        // The name is optional: without one the tab is just "Bill N".
+        name: action.payload.name.trim().slice(0, TAB_NAME_MAX_LENGTH).trim(),
         tableNumber,
         orderId: undefined,
         checkoutState: 'editing',
