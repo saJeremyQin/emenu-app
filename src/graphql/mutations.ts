@@ -10,6 +10,7 @@ export const CONFIRM_ORDER_ITEMS = gql`
       tableNumber
       dinerId
       tabId
+      tabName
       status
       totalConfirmedAmount
       paidAmount

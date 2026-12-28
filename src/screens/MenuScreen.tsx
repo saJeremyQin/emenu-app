@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigation } from '@react-navigation/native';
 import { RootState, AppDispatch } from '../store/store';
-import { addDraftItem, updateDraftItemQuantity, removeDraftItem, addDinerTab, setDinerInfo, setCurrentOrder, completeDiningSession, clearDinerOrderIdsForTable, setDinerOrderId, setDinerCheckoutState, DinerTab } from '../store/orderSlice';
+import { addDraftItem, updateDraftItemQuantity, removeDraftItem, addDinerTab, setDinerInfo, setCurrentOrder, completeDiningSession, clearDinerOrderIdsForTable, setDinerOrderId, setDinerCheckoutState, DinerTab, tabLabel, TAB_NAME_MAX_LENGTH } from '../store/orderSlice';
 import { useCancelOrderItem, usePayOrder } from '../hooks/useOrder';
 import { useDinerOrders } from '../hooks/useDinerOrders';
 import { usePrintReceipt } from '../hooks/usePrintReceipt';
@@ -48,7 +48,7 @@ export default function MenuScreen() {
   const selectedDinerIdStr = String(selectedDinerId);
   
   // 使用 hook 管理 diner 订单切换
-  const { refreshTableOrders, tableOrders } = useDinerOrders();
+  const { refreshTableOrders, tableOrders, isTableLoaded, loadError } = useDinerOrders();
   const allActiveOrders = useSelector((state: RootState) => state.order.allActiveOrders);
   
   // Filter diner tabs to show only for the current table
@@ -306,10 +306,12 @@ export default function MenuScreen() {
 
   // Not memoised: paid snapshots live in a ref, which a memo can't track, and the check is cheap.
   // Active backend orders are the source of truth for unpaid diners.
+  // A tab marked paid in the store is paid even after leaving and reopening the table.
   const isSelectedDinerPaid =
     !!selectedTableNumber &&
-    !hasActiveOrderForDiner(selectedDinerIdStr) &&
-    !!getPaidOrderForDiner(selectedTableNumber, selectedDinerIdStr);
+    (currentDinerTab?.checkoutState === 'paid' ||
+      (!hasActiveOrderForDiner(selectedDinerIdStr) &&
+        !!getPaidOrderForDiner(selectedTableNumber, selectedDinerIdStr)));
 
   const guardPaidDinerEditAction = () => {
     if (!isSelectedDinerPaid) {
@@ -317,8 +319,8 @@ export default function MenuScreen() {
     }
 
     Alert.alert(
-      'Diner Already Paid',
-      'This diner is already paid. Switch to an unpaid diner to continue.',
+      'Bill Already Paid',
+      'This bill is already paid. Switch to an unpaid bill, or add a new bill for more items.',
       [
         {
           text: 'Stay',
@@ -338,6 +340,7 @@ export default function MenuScreen() {
     if (!selectedTableNumber) return '';
 
     if (tab.checkoutState === 'sending') return 'Sending';
+    if (tab.checkoutState === 'paid') return 'Paid';
 
     const tabDinerId = String(tab.dinerId);
     const tabIsPending = hasActiveOrderForDiner(tabDinerId);
@@ -699,8 +702,8 @@ export default function MenuScreen() {
 
   const handleAddDinerTab = () => {
     Alert.prompt(
-      'Add Diner',
-      'Enter diner name (e.g., Bob, Alice):',
+      'Add Bill',
+      `A name helps tell the bills apart (e.g. Bob). Optional, up to ${TAB_NAME_MAX_LENGTH} characters.`,
       [
         {
           text: 'Cancel',
@@ -709,10 +712,9 @@ export default function MenuScreen() {
         },
         {
           text: 'Add',
+          // Without a name the tab is just "Bill N"
           onPress: (name) => {
-            if (name && name.trim()) {
-              dispatch(addDinerTab({ name: name.trim() }));
-            }
+            dispatch(addDinerTab({ name: name ?? '' }));
           },
         },
       ],
@@ -927,6 +929,18 @@ export default function MenuScreen() {
   // Right side: Cart with diner tabs
   const cartSection = (
     <View style={[styles.rightPanel, { backgroundColor: THEME.colors.cardBg }]}>
+      {/* A failed load must not look like an empty table */}
+      {loadError && (
+        <View style={styles.loadErrorBanner}>
+          <Text style={styles.loadErrorText}>Couldn't load this table's orders. Check the connection.</Text>
+          <TouchableOpacity
+            style={styles.loadErrorRetry}
+            onPress={() => refreshTableOrders().catch(() => {})}
+          >
+            <Text style={styles.loadErrorRetryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {/* Diner Tabs */}
       <ScrollView
         horizontal
@@ -956,7 +970,7 @@ export default function MenuScreen() {
                   },
                 ]}
               >
-                {statusLabel ? `${tab.name} · ${statusLabel}` : tab.name}
+                {statusLabel ? `${tabLabel(tab)} · ${statusLabel}` : tabLabel(tab)}
               </Text>
             </TouchableOpacity>
           );
@@ -1186,11 +1200,20 @@ export default function MenuScreen() {
           </View>
           {tableDraftCount > 0 && (
             // Sends every diner's unsent items at this table, not just the selected diner's
+            // Blocked until the table's orders have loaded: before that this device may not
+            // know the table's tabs, and sending with a new tabId would start a second order.
             <TouchableOpacity
-              style={[styles.reviewButton, { backgroundColor: THEME.colors.accent, marginTop: THEME.spacing.md }]}
+              style={[
+                styles.reviewButton,
+                { backgroundColor: THEME.colors.accent, marginTop: THEME.spacing.md },
+                !isTableLoaded && styles.reviewButtonDisabled,
+              ]}
               onPress={() => setShowOrderReviewModal(true)}
+              disabled={!isTableLoaded}
             >
-              <Text style={styles.reviewButtonText}>Send to Kitchen ({tableDraftCount})</Text>
+              <Text style={styles.reviewButtonText}>
+                {isTableLoaded ? `Send to Kitchen (${tableDraftCount})` : 'Loading table…'}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
@@ -1678,6 +1701,33 @@ const styles = StyleSheet.create({
   reviewButtonText: {
     color: THEME.colors.textPrimary,
     fontSize: THEME.typography.sizes.base,
+    fontWeight: '700',
+  },
+  reviewButtonDisabled: {
+    opacity: 0.5,
+  },
+  loadErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.colors.error,
+    paddingVertical: THEME.spacing.sm,
+    paddingHorizontal: THEME.spacing.md,
+  },
+  loadErrorText: {
+    flex: 1,
+    color: THEME.colors.white,
+    fontSize: THEME.typography.sizes.sm,
+  },
+  loadErrorRetry: {
+    paddingVertical: THEME.spacing.xs,
+    paddingHorizontal: THEME.spacing.md,
+    borderRadius: THEME.borderRadius.sm,
+    borderWidth: 1,
+    borderColor: THEME.colors.white,
+    marginLeft: THEME.spacing.sm,
+  },
+  loadErrorRetryText: {
+    color: THEME.colors.white,
     fontWeight: '700',
   },
   editButton: {
