@@ -1,6 +1,7 @@
 import reducer, {
   addDinerTab,
   addDraftItem,
+  markDinerPaid,
   markTableChanged,
   Order,
   setCurrentOrder,
@@ -142,7 +143,9 @@ describe('addDinerTab', () => {
     state = reducer(state, addDinerTab({ name: 'Carol' }));
 
     expect(tabsOf(state).map(t => t.dinerId)).toEqual(['0', '2', '3']);
-    expect(tabsOf(state)[2].tabId).toBe('tab-5-abc-3');
+    // A new time part, never the seating's, so it can't be a paid bill's tabId
+    expect(tabsOf(state)[2].tabId).toMatch(/^tab-5-[0-9a-z]+-3$/);
+    expect(tabsOf(state)[2].tabId).not.toBe('tab-5-abc-3');
   });
 });
 
@@ -221,5 +224,56 @@ describe('syncTableTabs: the server replaces this device\'s copy', () => {
 
     expect(Object.keys(state.allActiveOrders['5']).sort()).toEqual(['0', '1']);
     expect(state.currentOrder?.id).toBe('order-1');
+  });
+});
+
+describe('paying a bill on this device', () => {
+  // Bills 1-3 sent; Bill 3 (diner 2) is then paid here.
+  const paidBill3 = () => {
+    let state = reducer(freshTable(), syncTableTabs({
+      tableNumber: '5',
+      orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1'), order('2', 'tab-5-abc-2')],
+    }));
+    state = reducer(state, setDinerInfo({ dinerId: '2', tabId: 'tab-5-abc-2' }));
+    state = reducer(state, markTableChanged('5'));
+    return reducer(state, markDinerPaid({ tableNumber: '5', dinerId: '2' }));
+  };
+
+  it('marks the bill paid and keeps its orderId', () => {
+    const bill3 = tabsOf(paidBill3())[2];
+    expect(bill3.checkoutState).toBe('paid');
+    expect(bill3.orderId).toBe('order-2');
+  });
+
+  it('removes the paid bill at the next load, as on other devices', () => {
+    const state = reducer(paidBill3(), syncTableTabs({
+      tableNumber: '5',
+      orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1')],
+      changeSeq: 1,
+    }));
+
+    expect(tabsOf(state).map(t => t.dinerId)).toEqual(['0', '1']);
+    expect(state.selectedDinerId).toBe('0');
+  });
+
+  it('gives the next bill a higher number and a new tabId, never the paid one', () => {
+    let state = reducer(paidBill3(), syncTableTabs({
+      tableNumber: '5',
+      orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1')],
+      changeSeq: 1,
+    }));
+    state = reducer(state, addDinerTab({ name: '' }));
+
+    const added = tabsOf(state)[2];
+    expect(tabLabel(added)).toBe('Bill 4');
+    expect(added.tabId).not.toBe('tab-5-abc-2');
+    expect(added.tabId).not.toBe('tab-5-abc-3');
+  });
+
+  it('starts again from Bill 1 when every bill is closed', () => {
+    let state = reducer(paidBill3(), syncTableTabs({ tableNumber: '5', orders: [], changeSeq: 1 }));
+    state = reducer(state, addDinerTab({ name: '' }));
+
+    expect(tabsOf(state).map(tabLabel)).toEqual(['Bill 1', 'Bill 2']);
   });
 });

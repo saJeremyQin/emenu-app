@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { AppDispatch } from '../store/store';
-import { setLoading, setError, setCurrentOrder, setDinerOrderId, setDinerCheckoutState, markTableChanged } from '../store/orderSlice';
+import { setLoading, setError, setCurrentOrder, setDinerOrderId, setDinerCheckoutState, markTableChanged, markDinerPaid } from '../store/orderSlice';
 import GraphQLService from '../services/GraphQLService';
 import { CONFIRM_ORDER_ITEMS, CANCEL_ORDER_ITEM, PAY_ORDER } from '../graphql/mutations';
 
@@ -136,15 +136,11 @@ export function usePayOrder() {
           dispatch(markTableChanged(String(order.tableNumber)));
         }
         dispatch(setCurrentOrder(order));
-        if (order?.dinerId) {
-          dispatch(setDinerOrderId({
+        // Keep the orderId: the next load of the table removes the paid bill. Clearing it made
+        // the bill look unsent, so new items went to the paid order's tabId.
+        if (order?.dinerId != null && order?.tableNumber) {
+          dispatch(markDinerPaid({
             dinerId: String(order.dinerId),
-            orderId: null,
-            tableNumber: String(order.tableNumber),
-          }));
-          dispatch(setDinerCheckoutState({
-            dinerId: String(order.dinerId),
-            checkoutState: 'editing',
             tableNumber: String(order.tableNumber),
           }));
         }

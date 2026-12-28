@@ -306,10 +306,12 @@ export default function MenuScreen() {
 
   // Not memoised: paid snapshots live in a ref, which a memo can't track, and the check is cheap.
   // Active backend orders are the source of truth for unpaid diners.
+  // A tab marked paid in the store is paid even after leaving and reopening the table.
   const isSelectedDinerPaid =
     !!selectedTableNumber &&
-    !hasActiveOrderForDiner(selectedDinerIdStr) &&
-    !!getPaidOrderForDiner(selectedTableNumber, selectedDinerIdStr);
+    (currentDinerTab?.checkoutState === 'paid' ||
+      (!hasActiveOrderForDiner(selectedDinerIdStr) &&
+        !!getPaidOrderForDiner(selectedTableNumber, selectedDinerIdStr)));
 
   const guardPaidDinerEditAction = () => {
     if (!isSelectedDinerPaid) {
@@ -317,8 +319,8 @@ export default function MenuScreen() {
     }
 
     Alert.alert(
-      'Diner Already Paid',
-      'This diner is already paid. Switch to an unpaid diner to continue.',
+      'Bill Already Paid',
+      'This bill is already paid. Switch to an unpaid bill, or add a new bill for more items.',
       [
         {
           text: 'Stay',
@@ -338,6 +340,7 @@ export default function MenuScreen() {
     if (!selectedTableNumber) return '';
 
     if (tab.checkoutState === 'sending') return 'Sending';
+    if (tab.checkoutState === 'paid') return 'Paid';
 
     const tabDinerId = String(tab.dinerId);
     const tabIsPending = hasActiveOrderForDiner(tabDinerId);

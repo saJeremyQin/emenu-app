@@ -26,6 +26,7 @@ interface DinerGroup {
   tabId: string;
   name: string; // the tab's label, e.g. "Bill 2 · Bob"
   tabName: string; // the typed name alone, '' when none
+  isPaid: boolean; // paid on this device: the send is refused
   items: DraftItem[];
   subtotal: number;
 }
@@ -61,6 +62,7 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
           tabId: String(tab.tabId),
           name: tabLabel(tab),
           tabName: tab.name,
+          isPaid: tab.checkoutState === 'paid',
           items,
           subtotal: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
         };
@@ -96,6 +98,13 @@ export default function OrderReviewScreen({ visible, onClose }: OrderReviewModal
     try {
       // One diner at a time, so the backend never gets two writes for the same table at once
       for (const group of groups) {
+        if (group.isPaid) {
+          failed.push({
+            name: group.name,
+            message: `${group.name} is already paid. Add a new bill for more items.`,
+          });
+          continue;
+        }
         try {
           await confirmOrder({
             tableNumber: selectedTableNumber,
