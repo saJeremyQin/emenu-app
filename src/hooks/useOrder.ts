@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { useDispatch } from 'react-redux';
 import { AppDispatch } from '../store/store';
-import { setLoading, setError, setCurrentOrder, setDinerOrderId, setDinerCheckoutState } from '../store/orderSlice';
+import { setLoading, setError, setCurrentOrder, setDinerOrderId, setDinerCheckoutState, markTableChanged } from '../store/orderSlice';
 import GraphQLService from '../services/GraphQLService';
 import { CONFIRM_ORDER_ITEMS, CANCEL_ORDER_ITEM, PAY_ORDER } from '../graphql/mutations';
 
@@ -41,6 +41,7 @@ export function useConfirmOrderItems() {
         const order = (response as any).confirmOrderItems;
         console.log('🔧 useConfirmOrderItems - Extracted order:', order);
         
+        dispatch(markTableChanged(String(input.tableNumber)));
         dispatch(setCurrentOrder(order));
         if (order?.id && order?.dinerId) {
           dispatch(setDinerOrderId({
@@ -95,6 +96,9 @@ export function useCancelOrderItem() {
           reason,
         });
         const order = (response as any).cancelOrderItem;
+        if (order?.tableNumber) {
+          dispatch(markTableChanged(String(order.tableNumber)));
+        }
         dispatch(setCurrentOrder(order));
         dispatch(setError(null));
         return order;
@@ -128,6 +132,9 @@ export function usePayOrder() {
       try {
         const response = await GraphQLService.mutation(PAY_ORDER, { orderId });
         const order = (response as any).payOrder;
+        if (order?.tableNumber) {
+          dispatch(markTableChanged(String(order.tableNumber)));
+        }
         dispatch(setCurrentOrder(order));
         if (order?.dinerId) {
           dispatch(setDinerOrderId({

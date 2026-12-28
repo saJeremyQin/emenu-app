@@ -84,6 +84,9 @@ interface OrderState {
   selectedTableNumber: string | null;
   selectedDinerId: string;
   selectedTabId: string;
+  // Raised each time this device changes a table on the server (send, cancel, pay).
+  // A load of the table that started before the latest change is out of date.
+  tableChangeSeq: { [tableNumber: string]: number };
 }
 
 const initialState: OrderState = {
@@ -96,6 +99,7 @@ const initialState: OrderState = {
   selectedTableNumber: null,
   selectedDinerId: '0',
   selectedTabId: 'tab-0',
+  tableChangeSeq: {},
 };
 
 function createSessionTabPrefix(tableNumber: string): string {
@@ -107,12 +111,22 @@ function stripDinerSuffix(tabId: string): string {
   return tabId.replace(/-\d+$/, '');
 }
 
+// The first tab of a table opened with no open orders: Bill 1, with a new session tabId.
+// The tabId is new for each seating because the orders' unique index covers paid orders too.
+function newDefaultTab(tableNumber: string): DinerTab {
+  return {
+    dinerId: '0',
+    tabId: `${createSessionTabPrefix(tableNumber)}-0`,
+    name: '',
+    tableNumber,
+    orderId: undefined,
+    checkoutState: 'editing',
+  };
+}
+
 // Diner ids are "0", "1", "2"...; sort them as numbers so "10" comes after "9".
 const byDinerId = (a: DinerTab, b: DinerTab) =>
   Number(a.dinerId) - Number(b.dinerId) || a.dinerId.localeCompare(b.dinerId);
-
-// An open order as the server returns it, enough to rebuild its tab.
-type OpenOrderRef = Pick<Order, 'id' | 'dinerId' | 'tabId' | 'tabName'>;
 
 // Same limit as the backend's tabName.
 export const TAB_NAME_MAX_LENGTH = 20;
@@ -250,17 +264,10 @@ const orderSlice = createSlice({
       
       if (tableDiners.length === 0) {
         // First time opening this table: add default diner
-        const defaultTabId = `${createSessionTabPrefix(tableNumber)}-0`;
-        state.dinerTabs.push({
-          dinerId: '0',
-          tabId: defaultTabId,
-          name: '',
-          tableNumber,
-          orderId: undefined,
-          checkoutState: 'editing',
-        });
+        const defaultTab = newDefaultTab(tableNumber);
+        state.dinerTabs.push(defaultTab);
         state.selectedDinerId = '0';
-        state.selectedTabId = defaultTabId;
+        state.selectedTabId = defaultTab.tabId;
       } else {
         // Table already has diners: restore to first/default diner
         const defaultTab = tableDiners.find(tab => tab.dinerId === '0') || tableDiners[0];
@@ -281,25 +288,36 @@ const orderSlice = createSlice({
       state.selectedTabId = action.payload.tabId;
     },
 
-    // Rebuild a table's tabs from its open orders on the server. Tabs live only in memory,
-    // so without this they vanish after an app restart, and a second device never sees
-    // them. Each restored tab takes the server's tabId: the backend finds an order by
-    // table, dinerId and tabId, so sending with a new tabId would start a second order
-    // for the same diner. Tabs added on this device and not yet sent are kept as they are.
+    // Make this device's copy of a table match its open orders on the server: tabs, the
+    // cached orders and the order on screen. Tabs live only in memory, so without this
+    // they vanish after an app restart, and another device's changes never show.
+    // - Each open order's tab is created or updated with the server's tabId: the backend
+    //   finds an order by table, dinerId and tabId, so a new tabId would start a second
+    //   order for the same diner. The server's tab name wins.
+    // - A tab that was sent (it has an orderId) but whose order is no longer open was paid
+    //   on another device or closed at the cutover, so it goes; sending to its old tabId
+    //   would fail on the unique index. If no tab is left, the table starts again as Bill 1.
+    // - Tabs added on this device and not sent yet stay, and so do unsent items.
+    // changeSeq is tableChangeSeq when the load started; if this device changed the table
+    // since, the load is out of date and is ignored.
     syncTableTabs: (
       state,
-      action: PayloadAction<{ tableNumber: string; orders: OpenOrderRef[] }>
+      action: PayloadAction<{ tableNumber: string; orders: Order[]; changeSeq?: number }>
     ) => {
-      const { tableNumber, orders } = action.payload;
+      const { tableNumber, orders, changeSeq = 0 } = action.payload;
+      if ((state.tableChangeSeq[tableNumber] ?? 0) !== changeSeq) {
+        return;
+      }
 
-      orders.forEach(order => {
-        if (!order?.id || order.dinerId == null || !order.tabId) return;
+      const openOrders = orders.filter(order => order?.id && order.dinerId != null && order.tabId);
+      const openByDiner = new Map(openOrders.map(order => [String(order.dinerId), order]));
+
+      openOrders.forEach(order => {
         const dinerId = String(order.dinerId);
+        const serverName = order.tabName ? String(order.tabName) : '';
         const tab = state.dinerTabs.find(
           t => t.tableNumber === tableNumber && t.dinerId === dinerId
         );
-        // The server's name wins: it is the one every device shows.
-        const serverName = order.tabName ? String(order.tabName) : '';
         if (tab) {
           tab.tabId = String(order.tabId);
           tab.orderId = String(order.id);
@@ -319,6 +337,14 @@ const orderSlice = createSlice({
         }
       });
 
+      // Sent tabs whose order is no longer open
+      state.dinerTabs = state.dinerTabs.filter(
+        t => !(t.tableNumber === tableNumber && t.orderId && !openByDiner.has(t.dinerId))
+      );
+      if (!state.dinerTabs.some(t => t.tableNumber === tableNumber)) {
+        state.dinerTabs.push(newDefaultTab(tableNumber));
+      }
+
       // Restored tabs were appended; keep this table's tabs in diner order.
       const tableTabs = state.dinerTabs.filter(t => t.tableNumber === tableNumber).sort(byDinerId);
       state.dinerTabs = [
@@ -326,13 +352,35 @@ const orderSlice = createSlice({
         ...tableTabs,
       ];
 
-      // The selected tab may have a new tabId now.
-      if (state.selectedTableNumber === tableNumber) {
-        const selected = tableTabs.find(t => t.dinerId === String(state.selectedDinerId));
-        if (selected) {
-          state.selectedTabId = selected.tabId;
-        }
+      // The server's orders replace the cached ones, which the screen shows first.
+      if (openOrders.length > 0) {
+        state.allActiveOrders[tableNumber] = Object.fromEntries(
+          openOrders.map(order => [String(order.dinerId), order])
+        );
+      } else {
+        delete state.allActiveOrders[tableNumber];
       }
+      if (state.currentOrder && String(state.currentOrder.tableNumber) === tableNumber) {
+        state.currentOrder = openByDiner.get(String(state.currentOrder.dinerId)) ?? null;
+      }
+
+      // Keep the selected bill if it is still there (its tabId may be new), else Bill 1
+      // or the first bill left.
+      if (state.selectedTableNumber === tableNumber) {
+        const selected =
+          tableTabs.find(t => t.dinerId === String(state.selectedDinerId)) ||
+          tableTabs.find(t => t.dinerId === '0') ||
+          tableTabs[0];
+        state.selectedDinerId = selected.dinerId;
+        state.selectedTabId = selected.tabId;
+      }
+    },
+
+    // This device changed a table on the server (send, cancel, pay): loads of the table
+    // that started before now are out of date.
+    markTableChanged: (state, action: PayloadAction<string>) => {
+      const tableNumber = String(action.payload);
+      state.tableChangeSeq[tableNumber] = (state.tableChangeSeq[tableNumber] ?? 0) + 1;
     },
 
     // 记录某个 diner 当前活跃订单 id（用于 mark paid 直接命中）
@@ -537,6 +585,7 @@ export const {
   setSelectedTable,
   setDinerInfo,
   syncTableTabs,
+  markTableChanged,
   setDinerOrderId,
   setDinerCheckoutState,
   clearDinerOrderIdsForTable,

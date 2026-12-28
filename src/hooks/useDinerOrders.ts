@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 import { RootState, AppDispatch } from '../store/store';
 import { setCurrentOrder, setDinerInfo, setError, setDinerOrderId, syncTableTabs } from '../store/orderSlice';
 import { query as gqlQuery } from '../services/GraphQLService';
@@ -11,6 +11,7 @@ import { GET_TABLE_STATUS } from '../graphql/queries';
  */
 export function useDinerOrders() {
   const dispatch = useDispatch<AppDispatch>();
+  const store = useStore<RootState>();
   const selectedTableNumber = useSelector((state: RootState) => state.order.selectedTableNumber);
   const selectedDinerId = useSelector((state: RootState) => state.order.selectedDinerId);
   const currentOrder = useSelector((state: RootState) => state.order.currentOrder);
@@ -51,6 +52,10 @@ export function useDinerOrders() {
       return [];
     }
 
+    const tableNumber = String(selectedTableNumber);
+    const changeSeqAtStart = () => store.getState().order.tableChangeSeq[tableNumber] ?? 0;
+    const startSeq = changeSeqAtStart();
+
     setIsLoading(true);
     try {
       console.log('📦 Refreshing orders for table:', selectedTableNumber);
@@ -66,11 +71,16 @@ export function useDinerOrders() {
       }
       const activeOrders = tableStatus.activeOrders || [];
 
+      // This device sent, cancelled or paid on the table while the load was running:
+      // the answer is older than what the screen shows, so keep what we have.
+      if (changeSeqAtStart() !== startSeq) {
+        console.log('📦 Table changed during the load, ignoring its result');
+        const cached = store.getState().order.allActiveOrders[tableNumber];
+        return cached ? Object.values(cached) : activeOrders;
+      }
+
       setTableOrders(activeOrders);
-      dispatch(syncTableTabs({
-        tableNumber: String(selectedTableNumber),
-        orders: activeOrders,
-      }));
+      dispatch(syncTableTabs({ tableNumber, orders: activeOrders, changeSeq: startSeq }));
       dispatch(setError(null));
       setLoadError(null);
       setLoadedTableNumber(String(selectedTableNumber));
@@ -84,7 +94,7 @@ export function useDinerOrders() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedTableNumber, dispatch]);
+  }, [selectedTableNumber, dispatch, store]);
 
   // 初始化日志（只运行一次）
   useEffect(() => {

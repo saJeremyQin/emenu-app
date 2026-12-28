@@ -1,5 +1,9 @@
 import reducer, {
   addDinerTab,
+  addDraftItem,
+  markTableChanged,
+  Order,
+  setCurrentOrder,
   setDinerInfo,
   setSelectedTable,
   syncTableTabs,
@@ -9,8 +13,27 @@ import reducer, {
 // A table's tabs are rebuilt from its open orders on the server (syncTableTabs), so they
 // survive an app restart and every device sends to the same order.
 
-const order = (dinerId: string, tabId: string, tabName?: string) => ({
-  id: `order-${dinerId}`, dinerId, tabId, tabName,
+// An open order on table 5 as getTableStatus returns it; dishes = how many batches it has.
+const order = (dinerId: string, tabId: string, tabName?: string | null, dishes = 1): Order => ({
+  id: `order-${dinerId}`,
+  restaurantId: 'r1',
+  waiterId: 'w1',
+  tableNumber: '5',
+  dinerId,
+  tabId,
+  tabName,
+  batches: Array.from({ length: dishes }, (_, i) => ({
+    batchId: `b-${dinerId}-${i}`,
+    tabId,
+    dinerId,
+    confirmedAt: '2026-12-27T09:00:00Z',
+    items: [{ itemId: `i-${dinerId}-${i}`, dishId: 'd1', name: 'Dish', price: 1000, quantity: 1, status: 'CONFIRMED' }],
+  })),
+  totalConfirmedAmount: 1000 * dishes,
+  status: 'PENDING',
+  isFromCustomerScan: false,
+  createdAt: '2026-12-27T09:00:00Z',
+  updatedAt: '2026-12-27T09:00:00Z',
 });
 
 // What a device with nothing in memory has after opening table 5: one new local tab.
@@ -73,7 +96,7 @@ describe('syncTableTabs', () => {
 
   it('keeps a local name when the server has none yet', () => {
     let state = reducer(freshTable(), addDinerTab({ name: 'Bob' }));
-    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('1', 'tab-5-abc-1', null as any)] }));
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('1', 'tab-5-abc-1', null)] }));
 
     expect(tabLabel(tabsOf(state)[1])).toBe('Bill 2 · Bob');
   });
@@ -128,5 +151,75 @@ describe('tabLabel', () => {
     expect(tabLabel({ dinerId: '0', name: '' })).toBe('Bill 1');
     expect(tabLabel({ dinerId: '1', name: 'Bob' })).toBe('Bill 2 · Bob');
     expect(tabLabel({ dinerId: '9', name: '' })).toBe('Bill 10');
+  });
+});
+
+describe('syncTableTabs: the server replaces this device\'s copy', () => {
+  it('shows a dish another device added: the cache and the order on screen are replaced', () => {
+    // The iPad opened table 5 when Bob's bill had 1 dish...
+    let state = reducer(freshTable(), syncTableTabs({ tableNumber: '5', orders: [order('1', 'tab-5-abc-1', 'Bob', 1)] }));
+    state = reducer(state, setDinerInfo({ dinerId: '1', tabId: 'tab-5-abc-1' }));
+    state = reducer(state, setCurrentOrder(state.allActiveOrders['5']['1']));
+    // ...the simulator added a second dish, and the iPad loads the table again.
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('1', 'tab-5-abc-1', 'Bob', 2)] }));
+
+    expect(state.allActiveOrders['5']['1'].batches).toHaveLength(2);
+    expect(state.currentOrder?.batches).toHaveLength(2);
+  });
+
+  it('removes a sent bill that was paid on another device, and keeps unsent bills', () => {
+    let state = reducer(freshTable(), syncTableTabs({
+      tableNumber: '5',
+      orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1', 'Bob')],
+    }));
+    state = reducer(state, addDinerTab({ name: 'Alice' })); // Bill 3, not sent
+    state = reducer(state, setDinerInfo({ dinerId: '1', tabId: 'tab-5-abc-1' }));
+    state = reducer(state, setCurrentOrder(state.allActiveOrders['5']['1']));
+
+    // Bob paid on the other device: only Bill 1 is still open.
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('0', 'tab-5-abc-0')] }));
+
+    expect(tabsOf(state).map(tabLabel)).toEqual(['Bill 1', 'Bill 3 · Alice']);
+    expect(Object.keys(state.allActiveOrders['5'])).toEqual(['0']);
+    expect(state.currentOrder).toBeNull();
+    expect([state.selectedDinerId, state.selectedTabId]).toEqual(['0', 'tab-5-abc-0']);
+  });
+
+  it('starts the table again as Bill 1 with a new tabId when every sent bill is closed', () => {
+    let state = reducer(freshTable(), syncTableTabs({
+      tableNumber: '5',
+      orders: [order('0', 'tab-5-abc-0'), order('1', 'tab-5-abc-1')],
+    }));
+    // Closed at the cutover (or paid on another device): nothing is open.
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [] }));
+
+    expect(tabsOf(state)).toHaveLength(1);
+    expect(tabsOf(state)[0].dinerId).toBe('0');
+    expect(tabsOf(state)[0].orderId).toBeUndefined();
+    expect(tabsOf(state)[0].tabId).not.toBe('tab-5-abc-0');
+    expect(state.selectedTabId).toBe(tabsOf(state)[0].tabId);
+    expect(state.allActiveOrders['5']).toBeUndefined();
+  });
+
+  it('keeps unsent items', () => {
+    let state = reducer(freshTable(), addDraftItem({ dishId: 'd1', name: 'Dish', price: 1000, quantity: 1, tableNumber: '5', dinerId: '0' }));
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('1', 'tab-5-abc-1')] }));
+
+    expect(state.draftItems).toHaveLength(1);
+  });
+
+  it('ignores a load that started before this device changed the table', () => {
+    let state = reducer(freshTable(), syncTableTabs({ tableNumber: '5', orders: [order('0', 'tab-5-abc-0')] }));
+    const startSeq = state.tableChangeSeq['5'] ?? 0; // a load starts...
+    // ...this device sends Bill 2's first dish...
+    state = reducer(state, addDinerTab({ name: '' }));
+    state = reducer(state, markTableChanged('5'));
+    const sent = order('1', 'tab-5-abc-1');
+    state = reducer(state, setCurrentOrder(sent));
+    // ...and then the load's answer arrives, read before the send: it has no Bill 2.
+    state = reducer(state, syncTableTabs({ tableNumber: '5', orders: [order('0', 'tab-5-abc-0')], changeSeq: startSeq }));
+
+    expect(Object.keys(state.allActiveOrders['5']).sort()).toEqual(['0', '1']);
+    expect(state.currentOrder?.id).toBe('order-1');
   });
 });
