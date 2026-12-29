@@ -277,3 +277,18 @@ describe('paying a bill on this device', () => {
     expect(tabsOf(state).map(tabLabel)).toEqual(['Bill 1', 'Bill 2']);
   });
 });
+
+describe('setSelectedTable', () => {
+  it('keeps unsent items of every table when switching tables', () => {
+    const draft = (tableNumber: string, dishId: string) => ({
+      tableNumber, dinerId: '0', dishId, name: 'Dish', price: 1000, quantity: 1,
+    });
+    let state = reducer(undefined, setSelectedTable('4'));
+    state = reducer(state, addDraftItem(draft('4', 'd1')));
+    state = reducer(state, setSelectedTable('7'));
+    state = reducer(state, addDraftItem(draft('7', 'd2')));
+    state = reducer(state, setSelectedTable('4'));
+
+    expect(state.draftItems.map(i => [i.tableNumber, i.dishId])).toEqual([['4', 'd1'], ['7', 'd2']]);
+  });
+});
