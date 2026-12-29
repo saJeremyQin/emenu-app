@@ -134,8 +134,12 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
     borderLeftColor: '#E53935',
   },
+  // Pinned to the bottom edge, centred, so the icon and table number stay in the middle.
   servingWaiter: {
-    maxWidth: '100%',
+    position: 'absolute',
+    bottom: THEME.spacing.md,
+    left: THEME.spacing.md,
+    right: THEME.spacing.md,
     alignItems: 'center',
   },
   servingWaiterText: {
