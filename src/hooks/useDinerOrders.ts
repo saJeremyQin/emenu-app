@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { AppState } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 import { RootState, AppDispatch } from '../store/store';
 import { setCurrentOrder, setDinerInfo, setError, setDinerOrderId, syncTableTabs } from '../store/orderSlice';
@@ -28,6 +30,9 @@ export function useDinerOrders() {
   const [loadedTableNumber, setLoadedTableNumber] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const lastTableNumberRef = useRef<string | undefined>(undefined);
+  // Each load gets a number; only the newest one may change the screen, so a slow load
+  // that finishes after a newer one can't bring back older data.
+  const lastLoadIdRef = useRef(0);
 
   // Whenever selectedTableNumber changes, immediately populate tableOrders from
   // the Redux allActiveOrders cache so the right-panel has data before the API call.
@@ -55,6 +60,8 @@ export function useDinerOrders() {
     const tableNumber = String(selectedTableNumber);
     const changeSeqAtStart = () => store.getState().order.tableChangeSeq[tableNumber] ?? 0;
     const startSeq = changeSeqAtStart();
+    const loadId = ++lastLoadIdRef.current;
+    const isNewestLoad = () => loadId === lastLoadIdRef.current;
 
     setIsLoading(true);
     try {
@@ -78,6 +85,11 @@ export function useDinerOrders() {
         const cached = store.getState().order.allActiveOrders[tableNumber];
         return cached ? Object.values(cached) : activeOrders;
       }
+      // A newer load was started meanwhile and decides what the screen shows. This answer
+      // is still the server's, so the caller can use it.
+      if (!isNewestLoad()) {
+        return activeOrders;
+      }
 
       setTableOrders(activeOrders);
       dispatch(syncTableTabs({ tableNumber, orders: activeOrders, changeSeq: startSeq }));
@@ -87,14 +99,52 @@ export function useDinerOrders() {
       return activeOrders;
     } catch (error) {
       console.error('❌ Failed to refresh table orders:', error);
+      if (!isNewestLoad()) {
+        throw error;
+      }
       const message = `Failed to load table orders: ${(error as any).message}`;
       dispatch(setError(message));
       setLoadError(message);
       throw error;
     } finally {
-      setIsLoading(false);
+      if (isNewestLoad()) {
+        setIsLoading(false);
+      }
     }
   }, [selectedTableNumber, dispatch, store]);
+
+  // Light sync between devices (no polling): load the table again when the screen comes
+  // back into view and when the app returns to the foreground. The first focus is skipped,
+  // because opening a table already loads it (Effect 1).
+  const refreshRef = useRef(refreshTableOrders);
+  refreshRef.current = refreshTableOrders;
+  const isFocusedRef = useRef(false);
+  const hasFocusedRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      isFocusedRef.current = true;
+      if (hasFocusedRef.current) {
+        refreshRef.current().catch(() => {}); // a failure shows the error banner
+      }
+      hasFocusedRef.current = true;
+      return () => {
+        isFocusedRef.current = false;
+      };
+    }, [])
+  );
+
+  useEffect(() => {
+    let lastState = AppState.currentState;
+    const subscription = AppState.addEventListener('change', nextState => {
+      const cameBack = lastState !== 'active' && nextState === 'active';
+      lastState = nextState;
+      if (cameBack && isFocusedRef.current) {
+        refreshRef.current().catch(() => {});
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   // 初始化日志（只运行一次）
   useEffect(() => {
