@@ -13,6 +13,7 @@ import { AppDispatch, RootState } from '../store/store';
 import { setSelectedTable } from '../store/orderSlice';
 import { THEME } from '../config/theme';
 import TableCard from '../components/TableCard';
+import { ServingWaiter } from '../components/ServingWaiterTag';
 import { query as gqlQuery } from '../services/GraphQLService';
 import { GET_TABLE_STATUS } from '../graphql/queries';
 
@@ -27,6 +28,7 @@ interface TableItem {
 interface TableSummary {
   totalAmount: number;
   hasActiveOrder: boolean;
+  servingWaiter?: ServingWaiter | null; // known only once the server has answered
 }
 
 export default function TableSelectionScreen() {
@@ -77,6 +79,7 @@ export default function TableSelectionScreen() {
             return sum + (amt > 0 ? amt : calculateOrderSubtotalFromBatches(o));
           }, 0);
           seeded[tableNumber] = {
+            ...seeded[tableNumber], // keeps the serving waiter from the last load
             totalAmount: addTax(Math.max(subtotal, 0)),
             hasActiveOrder: true,
           };
@@ -110,6 +113,7 @@ export default function TableSelectionScreen() {
         const subtotal = Math.max(subtotalFromTable, subtotalFromDiners, subtotalFromOrders, 0);
         const totalAmount = addTax(subtotal);
         const hasActiveOrder = activeOrders.length > 0 || subtotal > 0;
+        const servingWaiter: ServingWaiter | null = tableStatus?.servingWaiter ?? null;
 
         const cachedOrders = allActiveOrders[tableNumber]
           ? Object.values(allActiveOrders[tableNumber])
@@ -130,12 +134,12 @@ export default function TableSelectionScreen() {
           if (!hasActiveOrder && totalAmount === 0 && hasCachedActive) {
             return {
               ...prev,
-              [tableNumber]: cachedSummary,
+              [tableNumber]: { ...cachedSummary, servingWaiter: prev[tableNumber]?.servingWaiter },
             };
           }
           return {
             ...prev,
-            [tableNumber]: { totalAmount, hasActiveOrder },
+            [tableNumber]: { totalAmount, hasActiveOrder, servingWaiter },
           };
         });
       } catch (error) {
@@ -168,6 +172,7 @@ export default function TableSelectionScreen() {
         onPress={handleSelectTable}
         totalAmount={summary.totalAmount}
         hasActiveOrder={summary.hasActiveOrder}
+        servingWaiter={summary.servingWaiter}
       />
     );
   };

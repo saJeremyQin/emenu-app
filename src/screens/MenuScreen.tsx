@@ -17,6 +17,7 @@ import { RootState, AppDispatch } from '../store/store';
 import { addDraftItem, updateDraftItemQuantity, removeDraftItem, addDinerTab, setDinerInfo, setCurrentOrder, completeDiningSession, clearDinerOrderIdsForTable, setDinerOrderId, setDinerCheckoutState, DinerTab, tabLabel, TAB_NAME_MAX_LENGTH } from '../store/orderSlice';
 import { useCancelOrderItem, usePayOrder } from '../hooks/useOrder';
 import { useDinerOrders } from '../hooks/useDinerOrders';
+import ServingWaiterTag from '../components/ServingWaiterTag';
 import { usePrintReceipt } from '../hooks/usePrintReceipt';
 import {
   selectDishesByType,
@@ -49,7 +50,7 @@ export default function MenuScreen() {
   const selectedDinerIdStr = String(selectedDinerId);
   
   // 使用 hook 管理 diner 订单切换
-  const { refreshTableOrders, tableOrders, isTableLoaded, loadError } = useDinerOrders();
+  const { refreshTableOrders, tableOrders, isTableLoaded, loadError, servingWaiter } = useDinerOrders();
   const allActiveOrders = useSelector((state: RootState) => state.order.allActiveOrders);
   
   // Filter diner tabs to show only for the current table
@@ -1352,6 +1353,25 @@ export default function MenuScreen() {
   );
 
   // Return layout based on orientation
+  // "Table 4 · (person icon) mooji.dev": who last sent items, "You" for yourself; just
+  // "Table 4" until something is sent.
+  const headerTitle = (
+    <View style={styles.headerTitleRow}>
+      <Text style={[styles.headerTitle, { color: THEME.colors.textPrimary }]} numberOfLines={1}>
+        Table {selectedTableNumber}
+        {servingWaiter ? ' · ' : ''}
+      </Text>
+      {servingWaiter && (
+        <ServingWaiterTag
+          waiter={servingWaiter}
+          color={THEME.colors.textPrimary}
+          iconSize={22}
+          textStyle={styles.headerTitle}
+        />
+      )}
+    </View>
+  );
+
   if (!isLandscape) {
     // For portrait: stack menu + cart vertically
     return (
@@ -1364,9 +1384,7 @@ export default function MenuScreen() {
           >
             <Text style={[styles.backButtonText, { color: THEME.colors.accent }]}>← Back</Text>
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: THEME.colors.textPrimary }]}>
-            🍽️ Menu
-          </Text>
+          {headerTitle}
         </View>
         
         {menuSection}
@@ -1392,9 +1410,7 @@ export default function MenuScreen() {
         >
           <Text style={[styles.backButtonText, { color: THEME.colors.accent }]}>← Back</Text>
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: THEME.colors.textPrimary, flex: 1 }]}>
-          🍽️ Menu
-        </Text>
+        {headerTitle}
       </View>
 
       {/* Content Area */}
@@ -1450,6 +1466,12 @@ const styles = StyleSheet.create({
   backButtonText: {
     fontSize: THEME.typography.sizes.base,
     fontWeight: '600',
+  },
+  headerTitleRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 0,
   },
   headerTitle: {
     fontSize: THEME.typography.sizes['2xl'],
