@@ -8,6 +8,7 @@ import {
   Dimensions,
   StyleSheet,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
@@ -138,6 +139,31 @@ export default function MenuScreen() {
     printTableSummaryFromOrders,
     previewTableSummaryFromOrders,
   } = usePrintReceipt();
+  // The receipt functions read the order on screen when they are made. A handler that
+  // reloads the table first calls them through this ref, so it gets the reloaded order.
+  const receiptRef = useRef({ printReceipt, previewReceipt });
+  receiptRef.current = { printReceipt, previewReceipt };
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+
+  const handlePullRefresh = () => {
+    setIsPullRefreshing(true);
+    refreshTableOrders()
+      .catch(() => {}) // a failure shows the error banner
+      .finally(() => setIsPullRefreshing(false));
+  };
+
+  // After a reload: is this bill's order still open? If another device paid it (or the
+  // day's cutover closed it), say so instead of acting on what this device last saw.
+  const isBillStillOpen = (openOrders: any[], dinerId: string, label: string) => {
+    if (openOrders.some((order: any) => String(order.dinerId) === String(dinerId))) {
+      return true;
+    }
+    Alert.alert(
+      'Bill Already Closed',
+      `${label} was paid or closed on another device. The table has been updated.`
+    );
+    return false;
+  };
 
   const isLandscape = dimensions.width > dimensions.height;
 
@@ -448,6 +474,9 @@ export default function MenuScreen() {
       return;
     }
 
+    // Taken now: the reload below can remove this bill.
+    const billLabel = currentDinerTab ? tabLabel(currentDinerTab) : 'This bill';
+
     setIsMarkingPaid(true);
     try {
       // Primary path: use the diner-scoped order id captured at send-to-kitchen time.
@@ -509,6 +538,11 @@ export default function MenuScreen() {
           selectedTableNumber,
           latestActiveOrders.map((order: any) => order.dinerId)
         );
+      }
+
+      // Pay only what the server still has open.
+      if (!isBillStillOpen(latestActiveOrders, String(selectedDinerId), billLabel)) {
+        return;
       }
 
       const unpaidOtherOrdersBeforePay = latestActiveOrders.filter(
@@ -700,7 +734,10 @@ export default function MenuScreen() {
     }
   };
 
-  const handleAddDinerTab = () => {
+  const handleAddDinerTab = async () => {
+    // Load bills another device added, so the new one gets the next number. If the load
+    // fails, adding still works: the new bill's tabId is new either way.
+    await refreshTableOrders().catch(() => {});
     Alert.prompt(
       'Add Bill',
       `A name helps tell the bills apart (e.g. Bob). Optional, up to ${TAB_NAME_MAX_LENGTH} characters.`,
@@ -1000,7 +1037,16 @@ export default function MenuScreen() {
         )}
 
         {/* Cart Items */}
-        <ScrollView style={[styles.cartItems, { flex: 1 }]}>
+        <ScrollView
+          style={[styles.cartItems, { flex: 1 }]}
+          refreshControl={
+            <RefreshControl
+              refreshing={isPullRefreshing}
+              onRefresh={handlePullRefresh}
+              tintColor={THEME.colors.accent}
+            />
+          }
+        >
         {/* Sent to Kitchen Section - Grouped by Batch */}
         {confirmedItems.length > 0 && (
           <View style={{ marginBottom: THEME.spacing.lg }}>
@@ -1232,8 +1278,20 @@ export default function MenuScreen() {
             },
           ]}
           disabled={isMarkingPaid || isMarkPaidSubmitting || isSelectedDinerPaid}
-          onPress={() => {
+          onPress={async () => {
             if (guardPaidDinerEditAction()) return;
+
+            // The receipt must include dishes another device added.
+            const billDinerId = String(selectedDinerId);
+            const billLabel = currentDinerTab ? tabLabel(currentDinerTab) : 'This bill';
+            let openOrders: any[];
+            try {
+              openOrders = await refreshTableOrders();
+            } catch {
+              Alert.alert('Not Updated', "Couldn't load the latest orders. Check the connection and try again.");
+              return;
+            }
+            if (!isBillStillOpen(openOrders, billDinerId, billLabel)) return;
 
             Alert.alert(
               'Print Receipt',
@@ -1245,11 +1303,11 @@ export default function MenuScreen() {
                 },
                 {
                   text: 'Preview',
-                  onPress: () => setTimeout(() => previewReceipt(false), 120),
+                  onPress: () => setTimeout(() => receiptRef.current.previewReceipt(false), 120),
                 },
                 {
                   text: 'Print',
-                  onPress: () => setTimeout(() => printReceipt(false), 120),
+                  onPress: () => setTimeout(() => receiptRef.current.printReceipt(false), 120),
                 },
               ]
             );
