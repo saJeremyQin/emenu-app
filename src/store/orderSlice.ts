@@ -277,9 +277,8 @@ const orderSlice = createSlice({
         state.selectedDinerId = defaultTab.dinerId;
         state.selectedTabId = defaultTab.tabId;
       }
-      
-      // Clear draft items (new editing session for this table)
-      state.draftItems = [];
+      // Unsent items stay, on every table: a waiter may switch tables before sending.
+      // They go when they are sent (clearDraftItems) or the table finishes (completeDiningSession).
     },
 
     // 设置分餐信息
