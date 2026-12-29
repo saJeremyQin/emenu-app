@@ -6,6 +6,7 @@ import { RootState, AppDispatch } from '../store/store';
 import { setCurrentOrder, setDinerInfo, setError, setDinerOrderId, syncTableTabs } from '../store/orderSlice';
 import { query as gqlQuery } from '../services/GraphQLService';
 import { GET_TABLE_STATUS } from '../graphql/queries';
+import { ServingWaiter } from '../components/ServingWaiterTag';
 
 /**
  * Hook: 管理 diner 订单切换
@@ -29,6 +30,8 @@ export function useDinerOrders() {
   // Until a table has loaded, this device may not know its tabs, so sending is blocked.
   const [loadedTableNumber, setLoadedTableNumber] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Who last sent items to the open table, from its newest load; null when nothing is open.
+  const [servingWaiter, setServingWaiter] = useState<ServingWaiter | null>(null);
   const lastTableNumberRef = useRef<string | undefined>(undefined);
   // Each load gets a number; only the newest one may change the screen, so a slow load
   // that finishes after a newer one can't bring back older data.
@@ -92,6 +95,7 @@ export function useDinerOrders() {
       }
 
       setTableOrders(activeOrders);
+      setServingWaiter(tableStatus.servingWaiter ?? null);
       dispatch(syncTableTabs({ tableNumber, orders: activeOrders, changeSeq: startSeq }));
       dispatch(setError(null));
       setLoadError(null);
@@ -166,6 +170,7 @@ export function useDinerOrders() {
 
     console.log('🎣 Table number changed to:', selectedTableNumber);
     lastTableNumberRef.current = selectedTableNumber;
+    setServingWaiter(null); // the last table's waiter must not show on this one
 
     (async () => {
       try {
@@ -260,5 +265,5 @@ export function useDinerOrders() {
 
   const isTableLoaded = !!selectedTableNumber && loadedTableNumber === String(selectedTableNumber);
 
-  return { isLoading, isTableLoaded, loadError, tableOrders, refreshTableOrders };
+  return { isLoading, isTableLoaded, loadError, tableOrders, servingWaiter, refreshTableOrders };
 }

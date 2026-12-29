@@ -66,5 +66,10 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Ionicons.ttf</string>
+		<string>RNVectorIconsIonicons_RNVectorIconsIonicons.bundle/fonts/Ionicons.ttf</string>
+	</array>
 </dict>
 </plist>

@@ -46,6 +46,11 @@ export const GET_TABLE_STATUS = gql`
     getTableStatus(tableNumber: $tableNumber) {
       tableNumber
       totalConfirmedAmount
+      servingWaiter {
+        id
+        displayName
+        isMe
+      }
       activeOrders {
         id
         restaurantId

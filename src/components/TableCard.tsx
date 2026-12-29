@@ -6,6 +6,7 @@ import {
   View,
 } from 'react-native';
 import { THEME } from '../config/theme';
+import ServingWaiterTag, { ServingWaiter } from './ServingWaiterTag';
 
 interface TableCardProps {
   tableNumber: string;
@@ -15,6 +16,7 @@ interface TableCardProps {
   onPress: (tableNumber: string) => void;
   totalAmount?: number; // 可选：当前桌进行中订单总金额（单位：分，含税）
   hasActiveOrder?: boolean; // 是否存在进行中的订单（即使金额为 0 也显示）
+  servingWaiter?: ServingWaiter | null; // who last sent items; shown on occupied tables
 }
 
 export default function TableCard({
@@ -25,6 +27,7 @@ export default function TableCard({
   onPress,
   totalAmount = 0,
   hasActiveOrder = false,
+  servingWaiter,
 }: TableCardProps) {
   const showInProgressAmount = hasActiveOrder || totalAmount > 0;
   const totalDollar = (totalAmount / 100).toFixed(2);
@@ -56,6 +59,16 @@ export default function TableCard({
       <Text style={[styles.tableNumber, { color: accentColor }]}>
         Table {tableNumber}
       </Text>
+
+      {showInProgressAmount && servingWaiter && (
+        <View style={styles.servingWaiter}>
+          <ServingWaiterTag
+            waiter={servingWaiter}
+            color={THEME.colors.textSecondary}
+            textStyle={styles.servingWaiterText}
+          />
+        </View>
+      )}
     </TouchableOpacity>
   );
 }
@@ -120,6 +133,13 @@ const styles = StyleSheet.create({
     borderTopColor: 'transparent',
     borderBottomColor: 'transparent',
     borderLeftColor: '#E53935',
+  },
+  servingWaiter: {
+    maxWidth: '100%',
+    alignItems: 'center',
+  },
+  servingWaiterText: {
+    fontSize: THEME.typography.sizes.sm,
   },
   totalAmount: {
     fontSize: THEME.typography.sizes.base,
