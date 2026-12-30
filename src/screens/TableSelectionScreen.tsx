@@ -52,8 +52,6 @@ export default function TableSelectionScreen() {
     number: num,
   }));
 
-  const addTax = (subtotal: number) => subtotal + Math.round(subtotal * 0.1);
-
   const calculateOrderSubtotalFromBatches = (order: any) => {
     return (order?.batches || []).reduce((sum: number, batch: any) => {
       const confirmedItems = (batch?.items || []).filter((item: any) => item?.status === 'CONFIRMED');
@@ -80,7 +78,8 @@ export default function TableSelectionScreen() {
           }, 0);
           seeded[tableNumber] = {
             ...seeded[tableNumber], // keeps the serving waiter from the last load
-            totalAmount: addTax(Math.max(subtotal, 0)),
+            // Prices include GST, so the table total is the plain sum, as on the receipt.
+            totalAmount: Math.max(subtotal, 0),
             hasActiveOrder: true,
           };
         } else if (!seeded[tableNumber]) {
@@ -111,7 +110,7 @@ export default function TableSelectionScreen() {
         }, 0);
 
         const subtotal = Math.max(subtotalFromTable, subtotalFromDiners, subtotalFromOrders, 0);
-        const totalAmount = addTax(subtotal);
+        const totalAmount = subtotal;
         const hasActiveOrder = activeOrders.length > 0 || subtotal > 0;
         const servingWaiter: ServingWaiter | null = tableStatus?.servingWaiter ?? null;
 
@@ -124,7 +123,7 @@ export default function TableSelectionScreen() {
           return sum + (amt > 0 ? amt : calculateOrderSubtotalFromBatches(o));
         }, 0);
         const cachedSummary: TableSummary = {
-          totalAmount: addTax(Math.max(cachedSubtotal, 0)),
+          totalAmount: Math.max(cachedSubtotal, 0),
           hasActiveOrder: hasCachedActive,
         };
 
