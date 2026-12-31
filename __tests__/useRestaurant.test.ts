@@ -53,6 +53,14 @@ describe('restaurant loading', () => {
     mod = require('../src/hooks/useRestaurant');
   });
 
+  it('removes the printer IP that older versions saved on the phone', async () => {
+    jest.resetModules();
+    mockStorage['@emenu/printer_config'] = '{"host":"192.168.1.50","port":9100}';
+    require('../src/hooks/useRestaurant');
+    await flush();
+    expect(mockStorage['@emenu/printer_config']).toBeUndefined();
+  });
+
   it('sends one request when several screens ask at the same time', async () => {
     mockQuery.mockResolvedValue({ getRestaurant: restaurant(12) });
 
@@ -140,5 +148,31 @@ describe('restaurant loading', () => {
     answerNew({ getRestaurant: { ...restaurant(8), id: 'r2' } });
     expect((await newLoad).id).toBe('r2');
     expect((await again).id).toBe('r2');
+  });
+});
+
+describe('getPrinterTarget', () => {
+  const { getPrinterTarget } = jest.requireActual('../src/hooks/useRestaurant');
+
+  it('is null when the owner has not set a printer', () => {
+    expect(getPrinterTarget(null)).toBeNull();
+    expect(getPrinterTarget({ host: null, port: 9100, paperWidth: 80 })).toBeNull();
+    expect(getPrinterTarget({ host: '   ', port: 9100, paperWidth: 80 })).toBeNull();
+  });
+
+  it('uses the host, port and paper width set in admin', () => {
+    expect(getPrinterTarget({ host: ' 192.168.1.50 ', port: 9101, paperWidth: 58 })).toEqual({
+      host: '192.168.1.50',
+      port: 9101,
+      paperWidth: 58,
+    });
+  });
+
+  it('falls back to port 9100 and 80 mm paper', () => {
+    expect(getPrinterTarget({ host: '192.168.1.50', port: 0, paperWidth: 0 } as any)).toEqual({
+      host: '192.168.1.50',
+      port: 9100,
+      paperWidth: 80,
+    });
   });
 });

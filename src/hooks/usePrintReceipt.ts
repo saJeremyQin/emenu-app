@@ -1,21 +1,12 @@
 import { NativeModules, Platform, Alert } from 'react-native';
 import { useSelector } from 'react-redux';
 import { useMemo, useCallback, useRef } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { RootState } from '../store/store';
 import { generateReceiptHTML, ReceiptData } from '../utils/receiptTemplate';
 import { gstIncluded } from '../utils/money';
-import { getRestaurant } from './useRestaurant';
+import { getPrinterTarget, getRestaurant, PrinterTarget } from './useRestaurant';
 
 const { PrintModule } = NativeModules;
-const PRINTER_STORAGE_KEY = '@emenu/printer_config';
-
-type SavedPrinterConfig = {
-  host: string;
-  port?: number;
-  name?: string;
-  serviceType?: string;
-};
 
 type RestaurantHeader = { company: string; address: string; logo: string };
 
@@ -149,20 +140,15 @@ export const usePrintReceipt = () => {
     return generateReceiptHTML(receiptData);
   }, [confirmedItems, allConfirmedItems, selectedTableNumber, allDinerTabs]);
 
-  const getSavedPrinterConfig = useCallback(async (): Promise<SavedPrinterConfig | null> => {
+  // The kitchen printer the owner set in admin (Settings → Kitchen Printer).
+  const getPrinter = useCallback(async (): Promise<PrinterTarget | null> => {
     try {
-      const raw = await AsyncStorage.getItem(PRINTER_STORAGE_KEY);
-      if (!raw) return null;
-
-      const parsed = JSON.parse(raw) as SavedPrinterConfig;
-      if (!parsed?.host) return null;
-      return parsed;
+      return getPrinterTarget((await getRestaurant()).printer);
     } catch (error) {
-      console.warn('⚠️ Failed to read printer config:', error);
+      console.warn('⚠️ Could not load the printer settings:', error);
       return null;
     }
   }, []);
-
 
   // 日志记录打印降级事件
   const logPrintFallback = useCallback((reason: string, printerIP: string | undefined, error: any) => {
@@ -221,13 +207,11 @@ export const usePrintReceipt = () => {
         throw new Error('Print module is not available. Please restart the app.');
       }
 
-      const savedPrinter = await getSavedPrinterConfig();
-      const canUseLan = !!savedPrinter?.host && !!PrintModule?.printToLANPrinter;
+      const printer = await getPrinter();
 
-      if (canUseLan) {
-        const port = Number(savedPrinter?.port) || 9100;
+      if (printer && PrintModule?.printToLANPrinter) {
         try {
-          const success = await printToLANWithRetry(html, savedPrinter!.host, port);
+          const success = await printToLANWithRetry(html, printer.host, printer.port);
           if (success) {
             return; // LAN 打印成功
           }
@@ -241,7 +225,7 @@ export const usePrintReceipt = () => {
         // LAN 打印失败，记录降级事件
         logPrintFallback(
           'LAN_FAILED',
-          savedPrinter?.host,
+          printer.host,
           lastErrorRef.current || { message: 'Unknown error' }
         );
         Alert.alert(
@@ -253,7 +237,7 @@ export const usePrintReceipt = () => {
       // 使用系统打印（AirPrint）作为备选
       await PrintModule.printHTML(html);
     },
-    [getSavedPrinterConfig, printToLANWithRetry, logPrintFallback]
+    [getPrinter, printToLANWithRetry, logPrintFallback]
   );
 
   const printReceipt = useCallback(async (printAllDiners: boolean = true) => {
