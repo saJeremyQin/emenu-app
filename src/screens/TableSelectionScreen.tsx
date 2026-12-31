@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -16,9 +16,7 @@ import TableCard from '../components/TableCard';
 import { ServingWaiter } from '../components/ServingWaiterTag';
 import { query as gqlQuery } from '../services/GraphQLService';
 import { GET_TABLE_STATUS } from '../graphql/queries';
-
-// Generate table numbers 1-24
-const PRESET_TABLES = Array.from({ length: 24 }, (_, i) => `${i + 1}`);
+import { useRestaurant } from '../hooks/useRestaurant';
 
 interface TableItem {
   id: string;
@@ -38,6 +36,12 @@ export default function TableSelectionScreen() {
   const allActiveOrders = useSelector((state: RootState) => state.order.allActiveOrders);
   const [dimensions] = useState(Dimensions.get('window'));
   const [tableSummaries, setTableSummaries] = useState<Record<string, TableSummary>>({});
+  // The restaurant's own number of tables, set by the owner in admin (8 on FREE).
+  const { tableCount, refresh: refreshRestaurant } = useRestaurant();
+  const tableNumbers = useMemo(
+    () => Array.from({ length: tableCount }, (_, i) => `${i + 1}`),
+    [tableCount]
+  );
 
   const isLandscape = dimensions.width > dimensions.height;
 
@@ -47,7 +51,7 @@ export default function TableSelectionScreen() {
     return 4; // Fixed 4 columns for landscape
   };
 
-  const tableItems: TableItem[] = PRESET_TABLES.map(num => ({
+  const tableItems: TableItem[] = tableNumbers.map(num => ({
     id: `table-${num}`,
     number: num,
   }));
@@ -67,7 +71,7 @@ export default function TableSelectionScreen() {
     // Step 1: immediately seed from Redux allActiveOrders cache so no table flashes to 0.
     setTableSummaries(prev => {
       const seeded: Record<string, TableSummary> = { ...prev };
-      PRESET_TABLES.forEach(tableNumber => {
+      tableNumbers.forEach(tableNumber => {
         const cachedOrders = allActiveOrders[tableNumber]
           ? Object.values(allActiveOrders[tableNumber])
           : [];
@@ -90,7 +94,7 @@ export default function TableSelectionScreen() {
     });
 
     // Step 2: fetch each table from backend incrementally — update as each comes back.
-    for (const tableNumber of PRESET_TABLES) {
+    for (const tableNumber of tableNumbers) {
       try {
         const response = await gqlQuery(GET_TABLE_STATUS, { tableNumber });
         const tableStatus = (response as any)?.getTableStatus || {};
@@ -127,7 +131,7 @@ export default function TableSelectionScreen() {
           hasActiveOrder: hasCachedActive,
         };
 
-        // Update this table as soon as its result arrives — no need to wait for all 24.
+        // Update this table as soon as its result arrives — no need to wait for all of them.
         setTableSummaries(prev => {
           // Guard against transient stale backend reads when a table just got new orders.
           if (!hasActiveOrder && totalAmount === 0 && hasCachedActive) {
@@ -145,13 +149,23 @@ export default function TableSelectionScreen() {
         console.warn(`⚠️ Failed to load table summary for table ${tableNumber}:`, error);
       }
     }
-  }, [allActiveOrders]);
+  }, [allActiveOrders, tableNumbers]);
 
+  // Reload the tables whenever this screen is shown (and when the table count changes).
   useFocusEffect(
     useCallback(() => {
       loadTableSummaries();
       return undefined;
     }, [loadTableSummaries])
+  );
+
+  // Pick up a new table count from admin each time this screen is shown. Not tied to
+  // loadTableSummaries, so a change in orders doesn't reload the restaurant too.
+  useFocusEffect(
+    useCallback(() => {
+      refreshRestaurant();
+      return undefined;
+    }, [refreshRestaurant])
   );
 
   const handleSelectTable = (tableNumber: string) => {

@@ -160,6 +160,12 @@ export const GET_RESTAURANT = gql`
       phone
       subscriptionPlan
       subscriptionExpiry
+      tableCount
+      printer {
+        host
+        port
+        paperWidth
+      }
     }
   }
 `;
