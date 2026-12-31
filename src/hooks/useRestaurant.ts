@@ -22,10 +22,32 @@ export interface Restaurant {
   printer: PrinterSettings;
 }
 
+export const DEFAULT_PRINTER_PORT = 9100;
+
+export interface PrinterTarget {
+  host: string;
+  port: number;
+  paperWidth: 58 | 80;
+}
+
+/** Where to print, from the printer the owner set in admin; null when no printer is set. */
+export function getPrinterTarget(printer: PrinterSettings | null | undefined): PrinterTarget | null {
+  const host = printer?.host?.trim();
+  if (!host) return null;
+  return {
+    host,
+    port: Number(printer?.port) || DEFAULT_PRINTER_PORT,
+    paperWidth: printer?.paperWidth === 58 ? 58 : 80,
+  };
+}
+
 // Every restaurant has at least 8 tables (FREE always has 8), so a new install draws 8
 // until the first load answers.
 export const DEFAULT_TABLE_COUNT = 8;
 const TABLE_COUNT_STORAGE_KEY = '@emenu/table_count';
+
+// Each phone used to keep its own printer IP; the printer now comes from the restaurant.
+AsyncStorage.removeItem('@emenu/printer_config').catch(() => {});
 
 // One copy for the whole app, so the table screen and the receipt share a single fetch.
 let cachedRestaurant: Restaurant | null = null;
