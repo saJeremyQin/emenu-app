@@ -5,8 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { RootState } from '../store/store';
 import { generateReceiptHTML, ReceiptData } from '../utils/receiptTemplate';
 import { gstIncluded } from '../utils/money';
-import { query as gqlQuery } from '../services/GraphQLService';
-import { GET_RESTAURANT } from '../graphql/queries';
+import { getRestaurant } from './useRestaurant';
 
 const { PrintModule } = NativeModules;
 const PRINTER_STORAGE_KEY = '@emenu/printer_config';
@@ -20,17 +19,12 @@ type SavedPrinterConfig = {
 
 type RestaurantHeader = { company: string; address: string; logo: string };
 
-// Receipt header from getRestaurant, cached for the session after the first success.
-let cachedRestaurant: RestaurantHeader | null = null;
-
+// Receipt header from the restaurant (shared with the table screen, see useRestaurant).
 const fetchRestaurantInfo = async (): Promise<RestaurantHeader> => {
-  if (cachedRestaurant) return cachedRestaurant;
   try {
-    const response = await gqlQuery(GET_RESTAURANT);
-    const r = (response as any)?.getRestaurant;
+    const r = await getRestaurant();
     if (r?.name) {
-      cachedRestaurant = { company: r.name, address: r.address || '', logo: r.logoUrl || '' };
-      return cachedRestaurant;
+      return { company: r.name, address: r.address || '', logo: r.logoUrl || '' };
     }
   } catch (error) {
     console.warn('[Receipt] Could not load restaurant details:', error);
