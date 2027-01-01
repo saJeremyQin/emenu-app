@@ -1,10 +1,10 @@
 import { NativeModules, Platform, Alert } from 'react-native';
 import { useSelector } from 'react-redux';
-import { useMemo, useCallback, useRef } from 'react';
+import { useMemo, useCallback } from 'react';
 import { RootState } from '../store/store';
 import { generateReceiptHTML, ReceiptData } from '../utils/receiptTemplate';
 import { gstIncluded } from '../utils/money';
-import { getPrinterTarget, getRestaurant, PrinterTarget } from './useRestaurant';
+import { getRestaurant } from './useRestaurant';
 
 const { PrintModule } = NativeModules;
 
@@ -140,105 +140,14 @@ export const usePrintReceipt = () => {
     return generateReceiptHTML(receiptData);
   }, [confirmedItems, allConfirmedItems, selectedTableNumber, allDinerTabs]);
 
-  // The kitchen printer the owner set in admin (Settings → Kitchen Printer).
-  const getPrinter = useCallback(async (): Promise<PrinterTarget | null> => {
-    try {
-      return getPrinterTarget((await getRestaurant()).printer);
-    } catch (error) {
-      console.warn('⚠️ Could not load the printer settings:', error);
-      return null;
+  // The bill goes through AirPrint (the iPad's print dialog) until it is printed in ESC/POS
+  // on the kitchen printer, like the kitchen tickets (src/printing).
+  const printWithAirPrint = useCallback(async (html: string) => {
+    if (!PrintModule?.printHTML) {
+      throw new Error('Print module is not available. Please restart the app.');
     }
+    await PrintModule.printHTML(html);
   }, []);
-
-  // 日志记录打印降级事件
-  const logPrintFallback = useCallback((reason: string, printerIP: string | undefined, error: any) => {
-    const errorType = classifyPrintError(error);
-    console.log('📊 Print Fallback Event:', {
-      timestamp: new Date().toISOString(),
-      reason,
-      printerIP,
-      errorType,
-      errorMessage: error?.localizedDescription || error?.message,
-    });
-  }, []);
-
-  const lastErrorRef = useRef<any>(null);
-
-  // LAN 打印重试机制
-  const printToLANWithRetry = useCallback(
-    async (html: string, host: string, port: number, maxRetries = 3) => {
-      lastErrorRef.current = null;
-
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          await PrintModule.printToLANPrinter(html, host, port);
-          console.log(`✅ LAN print succeeded on attempt ${attempt}/${maxRetries}`);
-          return true;
-        } catch (error) {
-          lastErrorRef.current = error;
-          const errorType = classifyPrintError(error);
-          const err = error as any;
-          console.warn(
-            `⚠️ LAN print attempt ${attempt}/${maxRetries} failed [${errorType}]:`,
-            err?.localizedDescription || err?.message
-          );
-
-          // 如果是用户取消，不需要重试
-          if (errorType === 'USER_CANCELLED') {
-            throw error;
-          }
-
-          // 如果不是最后一次尝试，延迟后重试
-          if (attempt < maxRetries) {
-            await new Promise<void>(resolve => setTimeout(resolve, 500 * attempt)); // 递增延迟
-          }
-        }
-      }
-
-      // 所有重试都失败
-      return false;
-    },
-    []
-  );
-
-  const printWithLanFallback = useCallback(
-    async (html: string) => {
-      if (!PrintModule?.printHTML) {
-        throw new Error('Print module is not available. Please restart the app.');
-      }
-
-      const printer = await getPrinter();
-
-      if (printer && PrintModule?.printToLANPrinter) {
-        try {
-          const success = await printToLANWithRetry(html, printer.host, printer.port);
-          if (success) {
-            return; // LAN 打印成功
-          }
-        } catch (lanError) {
-          // 用户主动取消的情况
-          if (classifyPrintError(lanError) === 'USER_CANCELLED') {
-            throw lanError;
-          }
-        }
-
-        // LAN 打印失败，记录降级事件
-        logPrintFallback(
-          'LAN_FAILED',
-          printer.host,
-          lastErrorRef.current || { message: 'Unknown error' }
-        );
-        Alert.alert(
-          'LAN Printer Unavailable',
-          'Using system print dialog (AirPrint) instead.'
-        );
-      }
-
-      // 使用系统打印（AirPrint）作为备选
-      await PrintModule.printHTML(html);
-    },
-    [getPrinter, printToLANWithRetry, logPrintFallback]
-  );
 
   const printReceipt = useCallback(async (printAllDiners: boolean = true) => {
     try {
@@ -246,7 +155,7 @@ export const usePrintReceipt = () => {
       if (!html) return;
 
       if (Platform.OS === 'ios') {
-        await printWithLanFallback(html);
+        await printWithAirPrint(html);
         // 成功提示
         console.log('✅ Receipt printed successfully');
       } else {
@@ -271,7 +180,7 @@ export const usePrintReceipt = () => {
         errorMessages[errorType] || error.message || 'Failed to print receipt.'
       );
     }
-  }, [buildReceiptHTML, printWithLanFallback]);
+  }, [buildReceiptHTML, printWithAirPrint]);
 
   const previewReceipt = useCallback(async (printAllDiners: boolean = true) => {
     try {
@@ -343,7 +252,7 @@ export const usePrintReceipt = () => {
       if (!html) return;
 
       if (Platform.OS === 'ios') {
-        await printWithLanFallback(html);
+        await printWithAirPrint(html);
       } else {
         Alert.alert('Not Supported', 'Printing is currently only supported on iOS.');
       }
@@ -351,7 +260,7 @@ export const usePrintReceipt = () => {
       console.error('❌ Table summary print failed:', error);
       Alert.alert('Print Error', error.message || 'Failed to print table summary receipt.');
     }
-  }, [buildTableSummaryHTMLFromOrders, printWithLanFallback]);
+  }, [buildTableSummaryHTMLFromOrders, printWithAirPrint]);
 
   const previewTableSummaryFromOrders = useCallback(async (orders: ReceiptOrderLike[]) => {
     try {

@@ -1,14 +1,44 @@
-import React, {useCallback} from 'react';
-import {ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useCallback, useState} from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {THEME} from '../config/theme';
 import {getPrinterTarget, useRestaurant} from '../hooks/useRestaurant';
+import {sendToPrinter} from '../printing/sendToPrinter';
+import {buildTestTicket} from '../printing/testTicket';
 
 // The kitchen printer is set once by the owner in the admin site and shared by every
 // device of the restaurant, so this screen only shows it.
 const SettingsScreen = () => {
   const {restaurant, loading, error, refresh} = useRestaurant();
   const printer = getPrinterTarget(restaurant?.printer);
+  const [printing, setPrinting] = useState(false);
+
+  const printTestTicket = useCallback(async () => {
+    if (!printer) return;
+    setPrinting(true);
+    try {
+      await sendToPrinter(buildTestTicket(restaurant?.name ?? '', printer).bytes(), printer);
+      Alert.alert('Test ticket sent', 'Check the printer: the ticket should print and be cut.');
+    } catch (e: any) {
+      Alert.alert(
+        'Printer not reachable',
+        `${e?.message || 'The ticket could not be sent.'} Check that the printer is on, ` +
+          'connected to the same network as this device, and that its IP address matches ' +
+          'the one in the admin site.',
+      );
+    } finally {
+      setPrinting(false);
+    }
+  }, [printer, restaurant?.name]);
 
   // Show the owner's latest change when the waiter opens this tab.
   useFocusEffect(
@@ -42,6 +72,16 @@ const SettingsScreen = () => {
             <Row label="IP address" value={printer.host} />
             <Row label="Port" value={String(printer.port)} />
             <Row label="Paper" value={`${printer.paperWidth} mm`} />
+            <TouchableOpacity
+              style={[styles.testButton, printing && styles.testButtonDisabled]}
+              disabled={printing}
+              onPress={printTestTicket}>
+              {printing ? (
+                <ActivityIndicator color={THEME.colors.textPrimary} />
+              ) : (
+                <Text style={styles.testButtonText}>Print test ticket</Text>
+              )}
+            </TouchableOpacity>
           </>
         ) : restaurant ? (
           <Text style={styles.emptyText}>
@@ -59,7 +99,7 @@ const SettingsScreen = () => {
       ) : null}
 
       <Text style={styles.note}>
-        If the printer can't be reached, receipts open the iPad's print dialog instead.
+        For now, receipts still open the iPad's print dialog.
       </Text>
     </ScrollView>
   );
@@ -112,6 +152,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: THEME.colors.textPrimary,
+  },
+  testButton: {
+    marginTop: 6,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.accent,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  testButtonDisabled: {
+    opacity: 0.7,
+  },
+  testButtonText: {
+    color: THEME.colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
   },
   emptyText: {
     fontSize: 14,
