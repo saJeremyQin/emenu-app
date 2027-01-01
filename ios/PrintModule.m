@@ -32,14 +32,4 @@ RCT_EXTERN_METHOD(previewHTML:(NSString *)html
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
-RCT_EXTERN_METHOD(printToLANPrinter:(NSString *)html
-                  printerIP:(NSString *)printerIP
-                  printerPort:(nonnull NSNumber *)printerPort
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject)
-
-RCT_EXTERN_METHOD(discoverLANPrinters:(nonnull NSNumber *)timeoutMs
-                  resolver:(RCTPromiseResolveBlock)resolve
-                  rejecter:(RCTPromiseRejectBlock)reject)
-
 @end
